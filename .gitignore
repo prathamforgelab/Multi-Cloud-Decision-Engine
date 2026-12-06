@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+backend/.venv/
+backend/__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+
+# Local SQLite databases & temp artifacts
+*.db
+*.sqlite
+*.sqlite3
+backend/data/
+backend/.tmp/
+
+# Environment variables (never commit secrets)
+.env
+.env.local
+.env.*.local
+frontend/.env
+frontend/.env.local
+backend/.env
+backend/.env.local
+
+# Vercel local links
+.vercel/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

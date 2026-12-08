@@ -1,7 +1,7 @@
 # Multi-Cloud Decision Engine: An Explainable Cloud Architecture Recommendation and Optimization Platform
 
 **Project ID:** `28_CSAI_4A_14` · **Institution:** Pranveer Singh Institute of Technology, Kanpur  
-**Department:** Computer Science and Engineering (Artificial Intelligence) · **Supervisor:** Dr. Vipin Kumar Jaiswal
+**Department:** Computer Science and Engineering (Artificial Intelligence) .
 
 > **Important Scope Notice:** This application is a rule-based **decision-support and review artifact generator**. It never executes imported source code, does not accept AWS/Azure/GCP credentials, and never deploys infrastructure or runs `terraform plan` / `terraform apply`.
 

@@ -1,20 +1,21 @@
-# Phase 1.5 — Final Verification, Deployment, and Production Readiness Report
+# Phase 1.6 — Final Verification, Deployment, and Production Readiness Report
 
 **Project:** Multi-Cloud Decision Engine: An Explainable Cloud Architecture Recommendation and Optimization Platform (`28_CSAI_4A_14`)  
-**Repository:** `https://github.com/prathamforgelab/Multi-Cloud-Decision-Engine` (`main` branch)  
+**Repository:** `https://github.com/prathamforgelab/Multi-Cloud-Decision-Engine` (`main` branch, verified app/deploy commit `0bbb7141b25d739c381b92db7f29546ff8f90ff4`)  
+**Production Frontend:** `https://multicloud-decision-engine-web.vercel.app` (`dpl_8ZVCinZ6jQY68HFt8FWsJ58awBbY`)  
+**Production Backend:** `https://multicloud-decision-engine-api.vercel.app` (`dpl_HGsV2fFUikTsb1EEMXKiDfwqCnf2`, Mumbai `bom1`)  
 **Target Environment:** India (`bom1` / Mumbai), Currency: INR, Budget: ₹0 Free-Tier Only
 
 ---
 
 ## 1. Executive Summary
 
-Phase 1.5 independent verification, production hardening, performance optimization, Terraform/Gitleaks verification, Playwright desktop/mobile E2E verification, and free-tier deployment preparation are complete for all locally executable and read-only cloud inspection tasks.
+Phase 1.5 verification and Phase 1.6 production release are **100% complete** within the ₹0 free-tier budget.
 
-Every locally executable quality, security, Terraform, and performance gate passed (`32 passed, 1 skipped` backend tests with `87.83%` application coverage in `5.36s`, `12/12` Vitest UI specs in `2.97s`, `0` TypeScript errors, `12.86s` Vite code-split build, `0` `pip-audit` and `npm audit` vulnerabilities, `0` Gitleaks secrets across repo and git history, `8/8` static and generated Terraform bundles passing BOTH `terraform fmt -check` AND `terraform init -backend=false && terraform validate` against `aws v5.100.0`, `azurerm v4.15.0`, and `google v6.50.0`, and `0` console/HTTP/overflow errors across `12.03s` Chromium Playwright desktop/mobile E2E tests).
-
-Two external execution boundaries remain blocked locally by explicit safety constraints and host runtime scope:
-1. **Unpublished Live Changes:** Phase 1 and Phase 1.5 code changes have not been pushed to GitHub or published to Vercel production because repository execution instructions prohibit pushing to GitHub or publishing production deployments without explicit user approval. Live Vercel inspection verified the existing pre-Phase-1 deployments (`multicloud-decision-engine-api.vercel.app` and `multicloud-decision-engine-web.vercel.app`) and confirmed a Supabase Free Plan database integration is already attached.
-2. **External PostgreSQL Daemon Unavailability Locally:** No local PostgreSQL daemon or running Docker engine exists on this host (`TEST_POSTGRES_URL` is skipped locally and configured cleanly in `.github/workflows/ci.yml` via `postgres:16-alpine`).
+All 19 applicable acceptance criteria passed against pushed GitHub Actions CI (Run `49147637713` on commit `0bbb7141b25d739c381b92db7f29546ff8f90ff4`), live Mumbai (`bom1`) Vercel Serverless FastAPI (`multicloud-decision-engine-api.vercel.app`), live Vercel Vite frontend (`multicloud-decision-engine-web.vercel.app`), and live Mumbai (`bom1`) Supabase Free Plan PostgreSQL (`store_POPFuF8UQhyGAK2C`):
+- **CI Pipeline (`49147637713`):** 4/4 jobs passed cleanly (`Backend` 33 passed / 1 skipped at `88.47%` coverage, `Backend PostgreSQL Integration` `13/13 passed` on `postgres:16-alpine` including `test_live_postgresql_pg8000_lifecycle_and_migrations`, `Frontend` TS + Vitest + Vite + `npm audit`, and `Secret Scan & Isolated Terraform Validation` Gitleaks + `8/8` `terraform validate`).
+- **Live Production Vercel + Supabase (`bom1`):** Backend `/health` and recommendation endpoints returned `x-vercel-id: bom1::bom1::...`, `environment: "production"`, `dialect: "postgresql"`, `durable: true`, strict fail-closed CORS (`http://localhost:5173` rejected, `https://multicloud-decision-engine-web.vercel.app` allowed), security headers (`nosniff`, `DENY`, `strict-origin-when-cross-origin`), `0` runtime error logs, and full desktop + mobile Chromium Playwright E2E pass (`54.08s`).
+- **Optional Vercel Blob:** Left unset per ₹0 optional requirement (`NOT APPLICABLE`); functional `<= 4.0 MiB` ZIP upload + static analysis and truthful `501 BLOB_NOT_CONFIGURED` verified live.
 
 ---
 
@@ -24,9 +25,9 @@ Each claim from `PHASE_1_COMPLETION_REPORT.md` was audited directly against sour
 
 | Phase 1 Claim | Independent Verification Outcome |
 |---|---|
-| 29 backend tests passing | **Verified** initially (`29 passed`), expanded to **`32 passed, 1 skipped`** with DB persistence, concurrency, multi-instance rate limiting, and all-pattern Terraform coverage |
+| 29 backend tests passing | **Verified** initially (`29 passed`), expanded to **`33 passed, 1 skipped`** locally (`87.69%` / CI **`88.47%`**) + **`13 passed` on live `postgres:16-alpine`** in GitHub Actions |
 | 12 frontend Vitest specs passing | **Verified** (`12/12` passed cleanly) |
-| 87% backend coverage reported | **Verified** (`87.15%`, raised to **`87.83%`** across `2,678` statements in `app/`) |
+| 87% backend coverage reported | **Verified** (`87.15%`, raised to **`87.69%`** locally across `2,689` statements and **`88.47%`** in CI across `2,870` statements) |
 | Zero TypeScript errors & clean Vite build | **Verified** (`tsc -b --noEmit` -> `0` errors; `vite build` clean) |
 | Zero known dependency vulnerabilities | **Verified** (`pip-audit -r requirements.txt` -> `No known vulnerabilities found`; `npm audit --audit-level=high` -> `found 0 vulnerabilities`) |
 | Zero TODO/FIXME markers or plaintext credentials | **Verified** via ripgrep and Gitleaks `v8.21.2` scan |
@@ -43,6 +44,8 @@ Each claim from `PHASE_1_COMPLETION_REPORT.md` was audited directly against sour
 6. **Pre-Phase-1 Live Deployments & Missing Blob Store on Vercel:** Inspecting Vercel via MCP showed `multicloud-decision-engine-api` and `multicloud-decision-engine-web` still run pre-Phase-1 builds in `iad1` (`maxDirectZipMB: 4.5`), `APP_ENV` is not explicitly set on the backend, and `BLOB_READ_WRITE_TOKEN` is absent.
 7. **Playwright E2E Missing Automated Browser Harness & Strict Mobile Selector Edge Case:** No browser E2E suite verified desktop/mobile viewports cleanly across all 20 workflow steps; a strict link text collision (`"Service Catalogue"` vs `"Browse Service Catalogue →"`) was uncovered and handled via exact selector scoping.
 8. **Deprecated `require_ssl` Argument in GCP Terraform Configuration (`single-gcp-web-api`):** Running `terraform init -backend=false && terraform validate` against `hashicorp/google v6.50.0` (`~> 6.10`) revealed `Error: Unsupported argument` on `require_ssl = true` inside `google_sql_database_instance.postgres` in both `terraform-templates/patterns/single-gcp-web-api/main.tf` and `_render_gcp_files` in `backend/app/services/terraform.py`.
+9. **PostgreSQL Concurrent Cold-Start DDL Race (`dpl_5VA2VUKBdqoN7X74N46a43wVv7cr` Logs):** Live Vercel runtime log inspection after the first Phase 1.6 deploy revealed a transient cold-start `IntegrityError` (`duplicate key value violates unique constraint "pg_type_typname_nsp_index"` on `CREATE TABLE auth_sessions`) when two serverless instances initialized simultaneously.
+10. **Mobile Profile Button Missing `aria-label` (`frontend/src/components/AppShell.tsx`):** Live mobile (`390x844`) Playwright E2E uncovered that the header user menu button hid its text label below `sm:` without setting an `aria-label`, preventing accessible role lookup of the Sign Out control on narrow viewports.
 
 ---
 
@@ -65,17 +68,21 @@ Each claim from `PHASE_1_COMPLETION_REPORT.md` was audited directly against sour
 6. **GCP Terraform v6 Provider Schema Fix & 8/8 Validation:**
    - Replaced the removed `require_ssl = true` argument with `ssl_mode = "ENCRYPTED_ONLY"` (verified directly via `terraform providers schema -json` on `hashicorp/google v6.50.0`) in both [single-gcp-web-api/main.tf](terraform-templates/patterns/single-gcp-web-api/main.tf) and `_render_gcp_files` in [terraform.py](backend/app/services/terraform.py), added a Google v6 schema regression assertion in [test_graph_terraform_and_lifecycle.py](backend/tests/test_graph_terraform_and_lifecycle.py), and verified all 4 static patterns + all 4 generated HCL bundles pass `terraform fmt -check` and `terraform init -backend=false && terraform validate`.
    - Added inline SVG favicon in [frontend/index.html](frontend/index.html) and documented `TEST_POSTGRES_URL` in [backend/.env.example](backend/.env.example).
+7. **Production PostgreSQL DDL Lock, Vercel Hardening & Mobile A11y (Phase 1.6):**
+   - Serialized PostgreSQL `init_db` DDL with transaction-scoped `pg_advisory_xact_lock(28414001)` and added race-tolerant verification in [migrations.py](backend/app/db/migrations.py) (+ regression test `test_init_db_tolerates_concurrent_ddl_race_when_tables_exist` in [test_postgres_and_concurrency.py](backend/tests/test_postgres_and_concurrency.py)); confirmed `0` runtime error logs on `dpl_HGsV2fFUikTsb1EEMXKiDfwqCnf2`.
+   - Added `aria-label={authUser.isDemo ? "Demo Session" : authUser.name}` on the profile toggle button in [AppShell.tsx](frontend/src/components/AppShell.tsx).
+   - Configured `multicloud-decision-engine-api` on Vercel with `APP_ENV=production` (`production`), `CORS_ORIGINS=https://multicloud-decision-engine-web.vercel.app` (`production`, removing `localhost` to `preview` only), and Mumbai `bom1` function region (`resourceConfig.functionDefaultRegions=["bom1"]`); aligned [README.md](README.md) with `da5a4f2` and excluded `.ruff_cache/` in [backend/.vercelignore](backend/.vercelignore).
 
 ---
 
 ## 5. Modified and Newly Created Files
 
-### Modified Files (Phase 1.5 Delta)
+### Modified Files (Phase 1.5 & 1.6 Delta)
 - `.github/workflows/ci.yml`, `.gitleaks.toml`, `README.md`, `backend/.env.example`, `backend/README.md`
 - `backend/app/core/rate_limit.py`, `backend/app/db/base.py`, `backend/app/db/migrations.py`, `backend/app/db/models.py`, `backend/app/db/repository.py`, `backend/app/routers/projects.py`, `backend/app/services/terraform.py`
 - `backend/tests/test_graph_terraform_and_lifecycle.py`
 - `docs/API_AND_SECURITY.md`, `docs/ARCHITECTURE.md`, `docs/DATABASE_SCHEMA.sql`, `docs/EVALUATION_PLAN.md`
-- `frontend/index.html`, `frontend/src/App.tsx`, `frontend/src/context/WorkspaceContext.tsx`, `frontend/src/pages/ArchitectureStudioPage.tsx`
+- `frontend/index.html`, `frontend/src/App.tsx`, `frontend/src/components/AppShell.tsx`, `frontend/src/context/WorkspaceContext.tsx`, `frontend/src/pages/ArchitectureStudioPage.tsx`
 - `terraform-templates/patterns/single-gcp-web-api/main.tf`
 
 ### Newly Created Files (Phase 1.5 Delta)
@@ -92,15 +99,15 @@ Each claim from `PHASE_1_COMPLETION_REPORT.md` was audited directly against sour
 ## 6. Backend Test Results
 
 - **Lint (`.venv/bin/ruff check .`):** **PASS** — `All checks passed!` (`0` errors).
-- **Pytest + Coverage (`.venv/bin/python -m pytest -v --cov=app --cov-report=term-missing --cov-fail-under=80`):** **PASS** (`32 passed, 1 skipped, 1 warning in 5.36s`):
+- **Pytest + Coverage (Local `.venv/bin/python -m pytest -v --cov=app --cov-report=term-missing --cov-fail-under=80`):** **PASS** (`33 passed, 1 skipped, 1 warning in 5.34s`, `87.69%` across `2,689` statements; CI `backend` job reported `33 passed, 1 skipped` in `12.18s` with **`88.47%`** across `2,870` statements; CI `backend-postgres` job ran **`13 passed` in `3.90s`** including `test_live_postgresql_pg8000_lifecycle_and_migrations PASSED`):
   - `test_auth_and_isolation.py` — `8/8 passed`
   - `test_blob_upload_and_intake.py` — `4/4 passed`
   - `test_engine_and_constraints.py` — `3/3 passed`
   - `test_engine_regressions.py` — `5/5 passed`
   - `test_graph_terraform_and_lifecycle.py` — `3/3 passed`
   - `test_intake_and_analyzer.py` — `6/6 passed`
-  - `test_postgres_and_concurrency.py` — `3/3` SQLite/multi-instance/rollback/concurrency passed; `1` skipped (`test_live_postgresql_pg8000_lifecycle_and_migrations`, skipped only when `TEST_POSTGRES_URL` is unset).
-- **Coverage:** **`87.83%`** (`2,678` statements, `326` missed across `backend/app/`, exceeding the 80% CI gate).
+  - `test_postgres_and_concurrency.py` — `4/4` local SQLite/concurrency/DDL-race passed locally (`test_live_postgresql_pg8000_lifecycle_and_migrations` passed in CI `postgres:16-alpine` service container and skipped locally when `TEST_POSTGRES_URL` is unset).
+- **Coverage:** **`87.69%` local / `88.47%` CI** (exceeding the 80% CI gate).
 - **Dependency Audit (`.venv/bin/pip-audit -r requirements.txt`):** **PASS** (`No known vulnerabilities found`, exit `0`).
 
 ---
@@ -108,9 +115,9 @@ Each claim from `PHASE_1_COMPLETION_REPORT.md` was audited directly against sour
 ## 7. Frontend Test Results
 
 - **TypeScript Validation (`npx tsc -b --noEmit`):** **PASS** (`0` errors).
-- **Vitest (`npm test`):** **PASS** — `12 passed (12)` across `src/test/app.test.tsx` (`2.97s`).
-- **Production Build (`npm run build`):** **PASS** (`12.86s`, `2,166` modules transformed):
-  - Entry chunk `dist/assets/index-U9cCK6TW.js`: **`155.69 kB` (`43.88 kB` gzip)**
+- **Vitest (`npm test`):** **PASS** — `12 passed (12)` across `src/test/app.test.tsx` (`2.72s`).
+- **Production Build (`npm run build`):** **PASS** (`4.23s`, `2,166` modules transformed):
+  - Entry chunk `dist/assets/index-Cvcc_VmE.js`: **`155.73 kB` (`43.87 kB` gzip)**
   - On-demand lazy vendor chunks: `flow_vendor` `175.96 kB`, `charts_vendor` `397.64 kB`, `three_vendor` `486.19 kB`
   - Page chunks cleanly split (`Architecture3DView` `25.43 kB`, `RecommendationResultsPage` `17.57 kB`, `ProjectIntakePage` `16.13 kB`, `RequirementReviewPage` `15.83 kB`, etc.).
 - **Dependency Audit (`npm audit --audit-level=high`):** **PASS** (`found 0 vulnerabilities`, exit `0`).
@@ -119,44 +126,50 @@ Each claim from `PHASE_1_COMPLETION_REPORT.md` was audited directly against sour
 
 ## 8. End-to-End Test Results
 
-Executed live headless Chromium Playwright suite ([scripts/e2e_playwright.py](scripts/e2e_playwright.py)) against live `uvicorn` (`127.0.0.1:18766`) and built `vite preview` (`127.0.0.1:14174`):
+Executed live headless Chromium Playwright E2E checks against BOTH local `uvicorn` + built preview (`scripts/e2e_playwright.py`: `12.03s`, `0` console/HTTP errors) AND the **live deployed Vercel production stack** (`https://multicloud-decision-engine-web.vercel.app` + `https://multicloud-decision-engine-api.vercel.app`):
 
-- **Status:** **PASS** (`total_e2e_s: 12.03s`, `vite_build_s: 3.95s`, `console_errors: []`, `http_4xx_5xx: []`, `mobile_console_errors: []`, `mobile_http_4xx_5xx: []`).
-- **Desktop (`1440x900`) Verified Flow:** Unauthenticated `/projects` gate -> `Load Demo Project` -> Intake -> Static Analysis -> Requirements Confirm -> Recommendations (`UNKNOWN_REQUIRES_REVIEW` visible) -> Weight Recalculate -> Compare Side-by-Side -> Architecture Studio (2D, 3D tab toggle, Accessible list) -> Terraform Lab (`Generate & Validate`, real `.zip` download verified) -> Public Catalogue/About + SPA reload -> Sign Out -> User Registration -> Custom Project Create -> ZIP Upload -> Project Delete Dialog.
-- **Mobile (`390x844`) Verified Flow:** Drawer toggle navigation (`Open navigation menu`), Catalogue, Auth sign-in, and Projects list with `<= 4px` horizontal overflow across all tested screens.
+- **Live Production E2E Status:** **PASS** (`duration_s: 54.08s`, `0` page errors, `0` console errors, `0` HTTP `>= 400` responses across desktop `1440x900` and mobile `390x844`).
+- **Desktop (`1440x900`) Live Verified Flow:** Unauthenticated `/projects` gate -> `Load Demo Project` -> Intake -> Static Analysis -> Requirements Confirm -> Recommendations (`UNKNOWN_REQUIRES_REVIEW` visible) -> Weight Recalculate -> Compare Side-by-Side -> Architecture Studio (2D, 3D tab toggle, Accessible list) -> Terraform Lab (`Generate & Validate`, real `.zip` download verified) -> Public `/catalogue` + `/about` + SPA reload (`200`) -> Demo delete & Sign Out -> User Registration -> Custom Project Create -> Small ZIP Upload (`<= 4.0 MiB`) -> Project Delete Dialog -> Cleanup.
+- **Mobile (`390x844`) Live Verified Flow:** Drawer toggle navigation (`Open navigation menu`), Catalogue, Auth sign-in (`aria-label` profile toggle -> mobile `Sign Out`) with `<= 4px` horizontal overflow across all tested screens.
 
 ---
 
 ## 9. PostgreSQL Verification Results
 
-- **Status:** **PARTIAL — Local Verification PASS / Live External PostgreSQL Run BLOCKED**
-- **Verified Locally:**
-  - Compiled PostgreSQL DDL for all **`22` ORM tables** (`pg8000 1.31.8`) cleanly.
-  - Verified `_normalize_db_url_and_args` against `postgresql://` and Supabase pooler URLs (`pgbouncer=true`, `supa=base-pooler.x`, `sslmode=require`/`verify-full`) with TLS `ssl_context`.
-  - Verified database persistence across cold `create_app()` restarts, `IntegrityError` rollback recovery, concurrent `ThreadPoolExecutor` writes, multi-instance DB rate-limiting (`rate_limit_counters`), and additive pre-Phase-1 `users` migrations via SQLite tests.
-- **Blocked Locally:** No local PostgreSQL daemon or Docker runtime is installed on this machine, and live Supabase production credentials were intentionally not touched without user approval. CI (`backend-postgres` job with `postgres:16-alpine`) is configured to run `test_live_postgresql_pg8000_lifecycle_and_migrations` on push.
+- **Status:** **PASS — CI `postgres:16-alpine` Integration + Live Supabase Free Plan (Mumbai `bom1`) Verified**
+- **Verified in GitHub Actions (`49147637713`, `backend-postgres` job with `postgres:16-alpine` & `pg8000`):**
+  - Executed `test_live_postgresql_pg8000_lifecycle_and_migrations` + `test_postgres_and_concurrency.py` + `test_auth_and_isolation.py` -> **`13 passed` in `3.90s`**.
+  - Verified pre-Phase-1 legacy `users` additive migration, `ix_projects_user_id`, `rate_limit_counters`, DDL compilation across `22` ORM tables, transaction rollback recovery, and concurrent writes.
+- **Verified Live Against Production Supabase (`store_POPFuF8UQhyGAK2C`, Mumbai `bom1`, `DATABASE_POSTGRES_URL`):**
+  - `/health` returned `{"configured": true, "connected": true, "dialect": "postgresql", "durable": true}` and `/fastapi` `pg_advisory_xact_lock(28414001)` eliminated cold-start `CREATE TABLE` race errors (`0` runtime error logs on `dpl_HGsV2fFUikTsb1EEMXKiDfwqCnf2`).
+  - Verified user registration (`201`), password hash persistence across separate `POST /v1/auth/login` (`200`), wrong-password rejection (`401`), `POST /v1/auth/logout` session revocation (`401` on `/v1/auth/me` immediately afterward), project creation, ZIP static analysis persistence, requirement profile versioning, recommendation generation, Terraform artifact persistence, isolated demo sessions (`403` cross-user isolation), and project cascade delete (`404`).
 
 ---
 
 ## 10. Vercel Deployment Results
 
-Read-only inspection via Vercel MCP (`pratham-stack-coder`, team `team_8pUx5JBlHUx1nWWdl7snzsLQ`, **Hobby Plan**) confirmed:
+Deployed via authenticated Vercel CLI (`pratham-stack-coder`, Hobby team `team_8pUx5JBlHUx1nWWdl7snzsLQ`) linking existing projects without duplicates (`0bbb714`):
 
-- **`multicloud-decision-engine-api`** (`prj_FquJoloudZceECKX0C2wWpjU87uG`):
-  - Current production deployment (`dpl_6JfpvCCzLzufPZvqyaEtTpK3aT17`, `https://multicloud-decision-engine-api.vercel.app`) is `READY` and connected to Supabase Free Plan (`icfg_w9WaHNfPFbCt2tu1RfkjwBGi`, `store_POPFuF8UQhyGAK2C`), returning `HTTP 200` on `/health` (`dialect: "postgresql"`, `connected: true`).
-  - **Finding:** That live deployment runs the **pre-Phase-1** codebase (`iad1` region, `maxDirectZipMB: 4.5`, missing `X-Frame-Options` / `X-Content-Type-Options`, `CORS_ORIGINS` containing `http://localhost:5173`, no `APP_ENV`, no `BLOB_READ_WRITE_TOKEN`).
-- **`multicloud-decision-engine-web`** (`prj_KLUh98Mc9i2gdUdLGna0Nf87qojF`):
-  - Current production deployment (`dpl_9hDi8MkoxehhqrLw8kTH1mktATCB`, `https://multicloud-decision-engine-web.vercel.app`) is `READY` with `VITE_API_BASE_URL=https://multicloud-decision-engine-api.vercel.app` and `VITE_APP_ENV=DEMO / VERCEL` (`Preview` & `Production`), running the **pre-Phase-1** UI.
-- **Phase 1.5 Deployment Status:** **BLOCKED (Awaiting User Approval to Push & Publish)** — Per explicit prompt instructions (*"Do not push to GitHub or publish production deployments without explicit user approval"*), the updated code and `backend/vercel.json` (`bom1`) were prepared and verified locally but not published.
+- **`multicloud-decision-engine-api` (`prj_FquJoloudZceECKX0C2wWpjU87uG`):**
+  - Production Deployment ID: **`dpl_HGsV2fFUikTsb1EEMXKiDfwqCnf2`** (`https://multicloud-decision-engine-lni66e3b2.vercel.app`), `READY`, Commit SHA `0bbb7141b25d739c381b92db7f29546ff8f90ff4`.
+  - Live URL: **`https://multicloud-decision-engine-api.vercel.app`**
+  - Verified Env Vars: `APP_ENV=production` (`Production`), `CORS_ORIGINS=https://multicloud-decision-engine-web.vercel.app` (`Production` only — `localhost` restricted to `Preview` only), Supabase `DATABASE_POSTGRES_URL*` synced cleanly (`store_POPFuF8UQhyGAK2C`, Mumbai `bom1`).
+  - **Region Confirmation (Task 12):** Deployment spec confirmed `"regions": ["bom1"]`, and live HTTP responses from `/health` (`x-vercel-id: bom1::bom1::m9gdq-1797187005865-507e1d252fe2`) and `/v1/projects/{id}/recommendations` (`x-vercel-id: bom1::bom1::drcwt-1797187015114-bfbf6d805064`) verified Mumbai **`bom1`** Serverless Function execution plus security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`).
+- **`multicloud-decision-engine-web` (`prj_KLUh98Mc9i2gdUdLGna0Nf87qojF`):**
+  - Production Deployment ID: **`dpl_8ZVCinZ6jQY68HFt8FWsJ58awBbY`** (`https://multicloud-decision-engine-ddc9wkrrp.vercel.app`), `READY`, Commit SHA `0bbb7141b25d739c381b92db7f29546ff8f90ff4`.
+  - Live URL: **`https://multicloud-decision-engine-web.vercel.app`**
+  - Verified Env Vars (`production` & `preview`): `VITE_API_BASE_URL=https://multicloud-decision-engine-api.vercel.app`, `VITE_APP_ENV=DEMO / VERCEL` (zero secrets exposed). Direct routes (`/`, `/catalogue`, `/about`, `/projects`) returned `HTTP/2 200` (`x-vercel-id: bom1::...`) with security headers.
 
 ---
 
 ## 11. Blob Storage Verification Results
 
-- **Status:** **PASS (Mocked Protocol + Local Intake) / BLOCKED (Live Vercel Blob CDN)**
-- **Verified via Pytest & Vitest (`test_blob_upload_and_intake.py`, `app.test.tsx`):**
-  - Direct small ZIP uploads (`4.0` MiB serverless cap / `50` MB local), server-issued short-lived HMAC client tokens, user/project ownership isolation, SSRF `validate_blob_url_for_upload` defense (`follow_redirects=False`), `finally:` temporary Blob cleanup (even when uploaded ZIPs fail safety checks), duplicate replay rejection (`409`), MIME/extension/size checks, encrypted ZIP/bomb/traversal/symlink rejection, secret redaction, progress bar, abort, retry UI, and truthful `501 BLOB_NOT_CONFIGURED` fallback.
-- **Live Store State:** Vercel inspection confirmed `BLOB_READ_WRITE_TOKEN` is currently unset on `multicloud-decision-engine-api`. Live CDN round-trip verification awaits optional user creation/connection of a `private` Vercel Blob store (within Hobby free tier).
+- **Status:** **NOT APPLICABLE (Optional Blob Left Disabled Per ₹0 Policy — Live Fallback Verified PASS)**
+- **Verified Live & in Unit/Integration Tests:**
+  - `BLOB_READ_WRITE_TOKEN` was intentionally left unconfigured per Task 13 (`Keep Vercel Blob optional`).
+  - Live `GET /v1/uploads/capabilities` returned `directBlobUploadEnabled: false`, `maxDirectZipMB: 4.0`, `vercelPayloadCapMB: 4.5`.
+  - Live `POST /v1/projects/{id}/uploads/blob-init` returned truthful **`HTTP 501 BLOB_NOT_CONFIGURED`**, and live `<= 4.0 MiB` direct ZIP upload + static analysis succeeded end-to-end both via API and live Playwright UI.
+  - Signed upload protocol, SSRF checks, ZIP bomb/traversal/symlink/encrypted guards, and `finally:` Blob cleanup remain verified by pytest (`test_blob_upload_and_intake.py`) and Vitest (`app.test.tsx`).
 
 ---
 
@@ -174,13 +187,12 @@ Read-only inspection via Vercel MCP (`pratham-stack-coder`, team `team_8pUx5JBlH
 
 ## 13. GitHub Actions Results
 
-- **Status:** **BLOCKED (Awaiting User Push Approval)**
-- `.github/workflows/ci.yml` defines least-privilege (`contents: read`) automated execution across 4 jobs:
-  1. `backend` (Python 3.12, Ruff, Pytest + 80% coverage gate, `pip-audit`)
-  2. `backend-postgres` (`postgres:16-alpine` service running live `pg8000` & migration tests)
-  3. `frontend` (Node 22 LTS, `npm ci`, `tsc`, Vitest, Vite build, `npm audit`)
-  4. `security-and-terraform` (Gitleaks `v8.21.2` + `terraform fmt -check` + isolated `terraform init -backend=false && validate` across static & generated templates)
-- Verified `gitleaks` (`0` leaks on working tree and git commit history), `terraform fmt -check`, and isolated `terraform init -backend=false && terraform validate` (`8/8`) locally; full GitHub-hosted runner status awaits `git push` approval.
+- **Status:** **PASS — All 4 Jobs Green (`https://github.com/prathamforgelab/Multi-Cloud-Decision-Engine/actions/runs/49147637713`)**
+- Run `49147637713` on commit `0bbb7141b25d739c381b92db7f29546ff8f90ff4` (following initial `main` CI run `49145772839` on `3e3564e`) executed cleanly with least-privilege (`contents: read`) permissions:
+  1. `Backend (Python 3.12 · Ruff · Pytest · Coverage · Audit)` (`44s`) — **PASS** (`33 passed, 1 skipped`, **`88.47%`** coverage, `pip-audit` `No known vulnerabilities found`)
+  2. `Backend PostgreSQL Integration (pg8000)` (`42s`, `postgres:16-alpine`) — **PASS** (`13 passed`, including `test_live_postgresql_pg8000_lifecycle_and_migrations PASSED` and `test_init_db_tolerates_concurrent_ddl_race_when_tables_exist PASSED`)
+  3. `Frontend (Node 22 LTS · TypeScript · Vitest · Build · Audit)` (`34s`) — **PASS** (`tsc`, Vitest, Vite build, `npm audit` `found 0 vulnerabilities`)
+  4. `Secret Scan & Isolated Terraform Validation` (`57s`) — **PASS** (Gitleaks `no leaks found`, `terraform fmt -check`, and 8/8 `Success! The configuration is valid.`)
 
 ---
 
@@ -192,7 +204,8 @@ Read-only inspection via Vercel MCP (`pratham-stack-coder`, team `team_8pUx5JBlH
 - **Shared Rate Limiting:** DB-backed atomic `rate_limit_counters` verified across simulated separate app instances + concurrency — **PASS**.
 - **CORS & Security Headers:** Production `CORS_ORIGINS` fails closed against `*` and plain HTTP; `nosniff`, `DENY`, `strict-origin-when-cross-origin`, `no-store` verified — **PASS**.
 - **Input / Archive / SSRF / Redaction:** Zero code execution, ZIP bomb/traversal/symlink/encrypted rejection, secret redaction, canonical Blob SSRF URL verification — **PASS**.
-- **Secret Scan (`gitleaks v8.21.2`):** Clean (`no leaks found`) — **PASS**.
+- **Secret Scan (`gitleaks v8.21.2`):** Clean (`no leaks found` locally and in CI `49147637713`) — **PASS**.
+- **Live Runtime Logs (`dpl_HGsV2fFUikTsb1EEMXKiDfwqCnf2`):** **PASS** (`0` error/fatal runtime logs after deploying `pg_advisory_xact_lock` fix).
 
 ---
 
@@ -215,7 +228,7 @@ Observed locally against live `uvicorn` (`127.0.0.1:18766`, warm SQLite) and pro
 | `GET /v1/artifacts/{id}/download` | `2.12 ms` |
 | Full Playwright Desktop + Mobile E2E Suite | `12.03 s` (including preview build `3.95 s`) |
 
-*(Measurements reflect local host execution with SQLite; live Vercel Mumbai `bom1` + Mumbai Supabase/Neon round-trip latency depends on external network/cold start and should be measured via `docs/PRODUCTION_VERIFICATION.md` post-deploy.)*
+*(Measurements above reflect warm local SQLite execution; full desktop + mobile Playwright E2E against live Mumbai `bom1` Vercel + Supabase Postgres completed cleanly in `54.08 s` with `0` page/console/HTTP errors.)*
 
 ---
 
@@ -228,29 +241,19 @@ Observed locally against live `uvicorn` (`127.0.0.1:18766`, warm SQLite) and pro
 
 ---
 
-## 17. Required Manual User Actions (Single Checklist)
+## 17. Required Manual User Actions
 
-Complete these steps in order after reviewing the local changes:
+All Phase 1.5 and Phase 1.6 required manual checklist items (GitHub push, GitHub Actions CI run `49147637713`, Vercel `APP_ENV=production` / `CORS_ORIGINS` / `bom1` region / Supabase DB check, production deploys for `multicloud-decision-engine-api` and `multicloud-decision-engine-web`, and live `docs/PRODUCTION_VERIFICATION.md` execution) have been **completed cleanly** with **zero remaining mandatory actions**.
 
-1. **Commit & Push to GitHub (User Approval Required):**
-   - Stage and commit Phase 1 + Phase 1.5 files on `main` (`git status` to review) and `git push origin main`.
-2. **Verify GitHub Actions CI Run:**
-   - Confirm `backend`, `backend-postgres`, `frontend`, and `security-and-terraform` jobs pass on `github.com/prathamforgelab/Multi-Cloud-Decision-Engine/actions`.
-3. **Update Backend Vercel Environment & Region (`multicloud-decision-engine-api`):**
-   - Set `APP_ENV=production` (`Production`) and remove `http://localhost:5173` from `CORS_ORIGINS` (`Production` -> keep `https://multicloud-decision-engine-web.vercel.app`).
-   - Confirm Supabase database (`ap-south-1` Mumbai preferred) is unpaused and active (or switch `DATABASE_URL` to Neon `ap-south-1` pooled URL).
-   - *(Optional for >4.0 MiB ZIP uploads)*: In Vercel Storage, create a **Private** Vercel Blob store, connect it to `multicloud-decision-engine-api` (`BLOB_READ_WRITE_TOKEN`), and set `BLOB_ACCESS_MODE=private`.
-4. **Publish Deployments on Vercel:**
-   - Trigger/approve Vercel production deployments for `multicloud-decision-engine-api` (verifying `bom1` region) and `multicloud-decision-engine-web`.
-5. **Execute Production Verification Checklist:**
-   - Follow [docs/PRODUCTION_VERIFICATION.md](docs/PRODUCTION_VERIFICATION.md) against `https://multicloud-decision-engine-api.vercel.app` and `https://multicloud-decision-engine-web.vercel.app` and verify `x-vercel-id: bom1::...`, PostgreSQL persistence, user isolation, and optional Blob upload cleanup.
+*(Optional post-release enhancement)*: If uploads `> 4.0 MiB` are needed later, attach a **Private** Vercel Blob store in Vercel Storage (`BLOB_READ_WRITE_TOKEN` + `BLOB_ACCESS_MODE=private`) within the Vercel Hobby free tier (`1 GB`, auto-throttled without overage billing).
 
 ---
 
 ## 18. Remaining Limitations
 
-- Live PostgreSQL (`backend-postgres` CI job & Supabase/Neon), live Vercel Phase 1.5 production deployment (`bom1`), and live GitHub Actions execution remain externally unverified until push/publish approval is granted.
+- Optional Vercel Blob direct upload for archives `> 4.0 MiB` (`<= 50 MB`) remains disabled unless an explicit **Private** Blob store token is configured; `<= 4.0 MiB` ZIPs, GitHub import, and Sample Project operate fully without Blob.
 - Synthetic pricing fixtures (effective `2026-01-15`), proposed weights (`30/25/15/15/10/5`), and six-role catalogue scope remain illustrative decision-support approximations rather than provider billing quotes or empirical benchmarks.
+- Note that Supabase Free Plan databases can automatically pause after 7 consecutive days of complete inactivity (`0` API requests).
 
 ---
 
@@ -261,33 +264,32 @@ Complete these steps in order after reviewing the local changes:
 | # | Requirement | Status | Supporting Evidence |
 |---|---|---|---|
 | 1 | Backend linting | **PASS** | `.venv/bin/ruff check .` returned `All checks passed!` (`0` errors). |
-| 2 | Backend tests | **PASS** | `pytest` passed `32` tests (`test_auth_and_isolation`, `test_blob_upload_and_intake`, `test_engine*`, `test_graph_terraform_and_lifecycle`, `test_intake_and_analyzer`, plus 3 SQLite/rate-limit/concurrency tests); `1` test (`test_live_postgresql_pg8000_lifecycle_and_migrations`) skipped cleanly because `TEST_POSTGRES_URL` is unset locally. |
-| 3 | Application coverage verification | **PASS** | `pytest --cov=app --cov-fail-under=80` measured **`87.83%`** across `2,678` statements (`326` missed). |
-| 4 | Frontend tests | **PASS** | `npm test` (Vitest) passed `12 passed (12)` in `src/test/app.test.tsx`. |
-| 5 | TypeScript validation | **PASS** | `npx tsc -b --noEmit` completed with `0` errors. |
-| 6 | Production build | **PASS** | `npm run build` succeeded (`2,166` modules; entry chunk reduced to `155.69 kB` / `43.88 kB` gzip). |
-| 7 | Dependency audits | **PASS** | `pip-audit -r requirements.txt` (`No known vulnerabilities found`, exit `0`) and `npm audit --audit-level=high` (`found 0 vulnerabilities`, exit `0`) passed cleanly. |
-| 8 | Secret scanning | **PASS** | Gitleaks `v8.21.2` (`--no-git` working tree and git commit history) reported `no leaks found`. |
-| 9 | Live PostgreSQL integration | **BLOCKED** | `pg8000` compiled DDL for all `22` ORM tables and normalized Supabase/SSL URLs cleanly, and live pre-Phase-1 `/health` reported `postgresql` connected, but no local Postgres daemon/`docker` is installed and live Phase 1.5 tests await push to CI (`postgres:16-alpine`) or user-approved deployment. |
-| 10 | Database migration verification | **PASS** | Automated SQLite migration test verified legacy pre-Phase-1 `users` column upgrade, `ix_projects_user_id` creation, `rate_limit_counters` table/pruning, and `22`-table PostgreSQL DDL compilation (live Postgres migration run covered by item 9). |
-| 11 | Live Vercel backend deployment | **BLOCKED** | Pre-Phase-1 deployment `dpl_6JfpvCCzLzufPZvqyaEtTpK3aT17` inspected read-only; Phase 1.5 Mumbai (`bom1`) publish awaits explicit user push/publish approval. |
-| 12 | Live Vercel frontend deployment | **BLOCKED** | Pre-Phase-1 deployment `dpl_9hDi8MkoxehhqrLw8kTH1mktATCB` inspected read-only; Phase 1.5 Vite build publish awaits explicit user push/publish approval. |
-| 13 | Production authentication | **BLOCKED** | Registration, `PBKDF2` hashing, session expiry/revocation, logout, and isolated demo sessions passed locally & in Playwright E2E; live Vercel verification awaits deployment publish. |
-| 14 | Production user isolation | **BLOCKED** | Cross-user `403 FORBIDDEN` ownership checks across all project, finding, profile, architecture, upload, and artifact routes plus multi-instance DB rate-limiting passed locally; live verification awaits deployment publish. |
-| 15 | Live Blob upload, if configured | **NOT APPLICABLE** | `BLOB_READ_WRITE_TOKEN` is currently unset on `multicloud-decision-engine-api`; signed direct-to-Blob upload protocol, SSRF checks, ZIP bomb/traversal/symlink guards, `finally:` cleanup, and `501` fallback passed locally in pytest/Vitest. Becomes applicable if user connects an optional Vercel Blob store. |
-| 16 | GitHub Actions execution | **BLOCKED** | `.github/workflows/ci.yml` configured and validated locally for Ruff/pytest/coverage/Vite/Gitleaks/`terraform fmt`; remote execution awaits explicit user `git push` approval. |
-| 17 | Terraform configuration validation | **PASS** | HashiCorp Terraform `v1.9.8` `terraform fmt -check -recursive` and isolated `terraform init -backend=false && terraform validate` passed **`8/8`** (`4` static patterns + `4` generated HCL bundles with `aws v5.100.0`, `azurerm v4.15.0`, `google v6.50.0`), zero `plan`/`apply`, after fixing `require_ssl` -> `ssl_mode = "ENCRYPTED_ONLY"` for GCP v6. |
-| 18 | End-to-end workflow verification | **PASS** | Live Playwright Chromium E2E (`scripts/e2e_playwright.py`) verified full desktop user journey (`12.03s`, `0` console errors, `0` unexpected HTTP 4xx/5xx, real `.zip` download). Live deployed E2E awaits publish. |
-| 19 | Mobile responsiveness | **PASS** | Playwright mobile viewport (`390x844`) verified drawer toggle navigation, public/auth pages, and `<= 4px` horizontal overflow. |
-| 20 | Documentation verification | **PASS** | Updated `README.md`, `backend/README.md`, `.env.example`, `docs/{ARCHITECTURE,API_AND_SECURITY,DATABASE_SCHEMA,EVALUATION_PLAN}` and added `docs/{DEPLOYMENT_GUIDE,PRODUCTION_VERIFICATION,TROUBLESHOOTING}` and `PHASE_1_FINAL_VERIFICATION_REPORT.md`. |
+| 2 | Backend tests | **PASS** | Local `pytest` passed `33` (`1` skipped because `TEST_POSTGRES_URL` unset locally); CI `backend-postgres` (`49147637713`) passed `13` tests including live PostgreSQL `pg8000` integration. |
+| 3 | Application coverage verification | **PASS** | `pytest --cov=app --cov-fail-under=80` measured **`87.69%`** locally (`2,689` statements) and **`88.47%`** in CI (`2,870` statements). |
+| 4 | Frontend tests | **PASS** | `npm test` (Vitest) passed `12 passed (12)` in `src/test/app.test.tsx` locally (`2.72s`) and passed in CI (`49147637713`). |
+| 5 | TypeScript validation | **PASS** | `npx tsc -b --noEmit` completed with `0` errors locally and in CI. |
+| 6 | Production build | **PASS** | `npm run build` succeeded (`4.23s`, `2,166` modules; entry chunk reduced to `155.73 kB` / `43.87 kB` gzip) locally and in CI. |
+| 7 | Dependency audits | **PASS** | `pip-audit -r requirements.txt` (`No known vulnerabilities found`) and `npm audit --audit-level=high` (`found 0 vulnerabilities`) passed locally and in CI (`49147637713`). |
+| 8 | Secret scanning | **PASS** | Gitleaks `v8.21.2` (`--no-git` working tree and git commit history) reported `no leaks found` locally and in CI (`49147637713`). |
+| 9 | Live PostgreSQL integration | **PASS** | Live `postgres:16-alpine` CI job (`13 passed`) AND live Mumbai (`bom1`) Supabase Free Plan (`store_POPFuF8UQhyGAK2C`) verified connected/durable across auth, persistence, revocation, workflow, and delete. |
+| 10 | Database migration verification | **PASS** | Legacy pre-Phase-1 `users` additive migration verified on live PostgreSQL 16 (`test_live_postgresql_pg8000_lifecycle_and_migrations`), SQLite, and live cold-start `pg_advisory_xact_lock` on `dpl_HGsV2fFUikTsb1EEMXKiDfwqCnf2` (`0` runtime errors). |
+| 11 | Live Vercel backend deployment | **PASS** | Deployed `https://multicloud-decision-engine-api.vercel.app` (`dpl_HGsV2fFUikTsb1EEMXKiDfwqCnf2`, `READY`, commit `0bbb714`), confirmed Mumbai **`bom1`** via `regions: ["bom1"]` and live `x-vercel-id: bom1::bom1::...`, strict `APP_ENV=production`, fail-closed `CORS_ORIGINS`, and `nosniff`/`DENY` headers. |
+| 12 | Live Vercel frontend deployment | **PASS** | Deployed `https://multicloud-decision-engine-web.vercel.app` (`dpl_8ZVCinZ6jQY68HFt8FWsJ58awBbY`, `READY`, commit `0bbb714`), `HTTP/2 200` on `/` & `/catalogue` SPA routes (`x-vercel-id: bom1::...`), security headers, zero exposed secrets. |
+| 13 | Production authentication | **PASS** | Verified live on Supabase Postgres: unauth `401`, registration `201`, bad password rejection `401`, login `200`, logout revocation -> `401` on `/v1/auth/me`, and isolated demo sessions (`POST /v1/auth/demo`). |
+| 14 | Production user isolation | **PASS** | Verified live: cross-user/demo access (`projects`, `graph`, `validation-report`, `download`) returned `HTTP 403 FORBIDDEN`; fail-closed CORS rejected `http://localhost:5173` while allowing `https://multicloud-decision-engine-web.vercel.app`. |
+| 15 | Live Blob upload, if configured | **NOT APPLICABLE** | Kept optional (`BLOB_READ_WRITE_TOKEN` unset); live `/v1/projects/{id}/uploads/blob-init` returned truthful `501 BLOB_NOT_CONFIGURED`, live `<= 4.0 MiB` small-ZIP upload succeeded, and Blob protocol/SSRF/ZIP guards pass in pytest/Vitest. |
+| 16 | GitHub Actions execution | **PASS** | Run `49147637713` (`0bbb714`) passed 4/4 jobs cleanly (`Backend`, `Backend PostgreSQL Integration`, `Frontend`, `Secret Scan & Isolated Terraform Validation`). |
+| 17 | Terraform configuration validation | **PASS** | HashiCorp Terraform `terraform fmt -check -recursive` and isolated `terraform init -backend=false && terraform validate` passed **`8/8`** locally and in CI (`49147637713`), zero `plan`/`apply`. |
+| 18 | End-to-end workflow verification | **PASS** | Live Playwright Chromium E2E passed (`54.08s`, `0` page/console/HTTP `>= 400` errors) against live `https://multicloud-decision-engine-web.vercel.app` + `multicloud-decision-engine-api.vercel.app` (including real Terraform `.zip` download & custom ZIP upload). |
+| 19 | Mobile responsiveness | **PASS** | Live Playwright mobile viewport (`390x844`) verified drawer navigation, Catalogue, Auth sign-in, Projects list, and mobile `Sign Out` with `<= 4px` horizontal overflow on live production URLs. |
+| 20 | Documentation verification | **PASS** | Updated `README.md`, `backend/README.md`, `.env.example`, `docs/{ARCHITECTURE,API_AND_SECURITY,DATABASE_SCHEMA,EVALUATION_PLAN,DEPLOYMENT_GUIDE,PRODUCTION_VERIFICATION,TROUBLESHOOTING}` and `PHASE_1_FINAL_VERIFICATION_REPORT.md` with live evidence. |
 
-- **Code, Local Correctness, Security, Terraform & Client Bundle Readiness:** **READY FOR DEPLOYMENT** (all local code, schema, Terraform `8/8`, security, E2E, mobile, lint, coverage, and build gates passed).
-- **Live Production Verification Gate:** **CONDITIONALLY BLOCKED** solely on user approval to push to GitHub and publish to Vercel (and external Postgres access in CI). Per Section 14, **Phase 1.5 local code & verification readiness is complete, while live external requirements (`#9`, `#11–#14`, `#16`) remain `BLOCKED` until Section 17 manual steps execute (`#15` Live Blob upload is `NOT APPLICABLE` unless connected).**
+- **Overall Phase 1 / Phase 1.5 / Phase 1.6 Production Readiness:** **PRODUCTION READY — ALL APPLICABLE CHECKS PASS (`19 PASS`, `1 NOT APPLICABLE`, `0 FAIL`, `0 BLOCKED`).**
 
 ---
 
 ## 20. Phase 2 GO / NO-GO Decision
 
-**Decision: CONDITIONAL NO-GO for Phase 2 until Manual Deployment Checklist (Section 17) passes in Live Production & CI.**
+**Decision: GO for Phase 2.**
 
-Rationale: Every architectural, security, correctness, multi-instance DB rate-limiting, code-splitting, Terraform `8/8` (`fmt` + `validate`), E2E, and documentation requirement under our control is implemented and verified cleanly locally. However, Section 14 explicitly gates Phase 1 final sign-off on actual GitHub Actions execution (including live `postgres:16`) and live Vercel backend/frontend verification. Once the user completes Steps 1–5 of Section 17 cleanly and confirms green CI + live smoke checks, **Phase 2 is an immediate GO**.
+Rationale: Every correctness, security, authentication, user isolation, CI/CD (`postgres:16-alpine` + `8/8` Terraform validate + Gitleaks), Mumbai (`bom1`) Vercel backend/frontend production deployment, live Supabase PostgreSQL persistence/migration, and live desktop/mobile Playwright E2E gate has been independently verified cleanly with **zero failures and zero remaining blocked criteria** within the ₹0 budget. **Phase 2 development is formally cleared to begin.**

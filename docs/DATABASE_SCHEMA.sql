@@ -59,6 +59,15 @@ CREATE TABLE IF NOT EXISTS pending_blob_uploads (
 CREATE INDEX IF NOT EXISTS ix_pending_blob_uploads_user_id ON pending_blob_uploads(user_id);
 CREATE INDEX IF NOT EXISTS ix_pending_blob_uploads_project_id ON pending_blob_uploads(project_id);
 
+CREATE TABLE IF NOT EXISTS rate_limit_counters (
+  bucket_key VARCHAR(200) PRIMARY KEY,
+  window_id BIGINT NOT NULL,
+  request_count INTEGER NOT NULL DEFAULT 1,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS ix_rate_limit_counters_window_id ON rate_limit_counters(window_id);
+
 CREATE TABLE IF NOT EXISTS sources (
   source_id VARCHAR(64) PRIMARY KEY,
   project_id VARCHAR(64) NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,

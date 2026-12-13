@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import {
   api,
   ApiError,
@@ -361,44 +361,68 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     [activeProject?.projectId, pushToast, selectProject]
   );
 
-  return (
-    <WorkspaceContext.Provider
-      value={{
-        health,
-        authUser,
-        sessionKind,
-        authExpiresAt,
-        authChecked,
-        isAuthenticated: Boolean(authUser),
-        projects,
-        activeProject,
-        latestRecommendation,
-        selectedArchitectureId,
-        selectedNodeId,
-        selectedEdgeId,
-        latestArtifact,
-        busyAction,
-        toasts,
-        setSelectedArchitectureId,
-        setSelectedNodeId,
-        setSelectedEdgeId,
-        setLatestRecommendation,
-        setLatestArtifact,
-        pushToast,
-        dismissToast,
-        login,
-        register,
-        startDemoSession,
-        logout,
-        refreshHealthAndProjects,
-        selectProject,
-        loadDemoProject,
-        deleteActiveOrTargetProject,
-      }}
-    >
-      {children}
-    </WorkspaceContext.Provider>
+  const contextValue = useMemo<WorkspaceContextValue>(
+    () => ({
+      health,
+      authUser,
+      sessionKind,
+      authExpiresAt,
+      authChecked,
+      isAuthenticated: Boolean(authUser),
+      projects,
+      activeProject,
+      latestRecommendation,
+      selectedArchitectureId,
+      selectedNodeId,
+      selectedEdgeId,
+      latestArtifact,
+      busyAction,
+      toasts,
+      setSelectedArchitectureId,
+      setSelectedNodeId,
+      setSelectedEdgeId,
+      setLatestRecommendation,
+      setLatestArtifact,
+      pushToast,
+      dismissToast,
+      login,
+      register,
+      startDemoSession,
+      logout,
+      refreshHealthAndProjects,
+      selectProject,
+      loadDemoProject,
+      deleteActiveOrTargetProject,
+    }),
+    [
+      activeProject,
+      authChecked,
+      authExpiresAt,
+      authUser,
+      busyAction,
+      deleteActiveOrTargetProject,
+      dismissToast,
+      health,
+      latestArtifact,
+      latestRecommendation,
+      loadDemoProject,
+      login,
+      logout,
+      projects,
+      pushToast,
+      refreshHealthAndProjects,
+      register,
+      selectProject,
+      selectedArchitectureId,
+      selectedEdgeId,
+      selectedNodeId,
+      sessionKind,
+      startDemoSession,
+      toasts,
+    ]
   );
+
+  return <WorkspaceContext.Provider value={contextValue}>{children}</WorkspaceContext.Provider>;
 }
 
 export function useWorkspace() {

@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, JSON, String, Text
+from sqlalchemy import BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -79,6 +79,17 @@ class PendingBlobUpload(Base):
     project: Mapped["Project"] = relationship(back_populates="pending_blob_uploads")
 
 
+class RateLimitCounter(Base):
+    __tablename__ = "rate_limit_counters"
+
+    bucket_key: Mapped[str] = mapped_column(String(200), primary_key=True)
+    window_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    request_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
 class Project(Base):
     __tablename__ = "projects"
 
@@ -123,7 +134,7 @@ class Source(Base):
 
     source_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     project_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False
+        String(64), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False, index=True
     )
     kind: Mapped[str] = mapped_column(String(32), nullable=False)
     repo_ref: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
@@ -146,7 +157,7 @@ class AnalysisRun(Base):
 
     run_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     project_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False
+        String(64), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False, index=True
     )
     source_id: Mapped[Optional[str]] = mapped_column(
         String(64), ForeignKey("sources.source_id", ondelete="CASCADE"), nullable=True
@@ -212,7 +223,7 @@ class RequirementProfile(Base):
 
     profile_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     project_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False
+        String(64), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False, index=True
     )
     version: Mapped[int] = mapped_column(Integer, nullable=False)
     is_confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -330,7 +341,7 @@ class Architecture(Base):
 
     architecture_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     project_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False
+        String(64), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False, index=True
     )
     profile_id: Mapped[str] = mapped_column(String(64), nullable=False)
     profile_version: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -374,7 +385,7 @@ class ArchNode(Base):
 
     node_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     architecture_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("architectures.architecture_id", ondelete="CASCADE"), nullable=False
+        String(64), ForeignKey("architectures.architecture_id", ondelete="CASCADE"), nullable=False, index=True
     )
     stable_id: Mapped[str] = mapped_column(String(64), nullable=False)
     role: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -396,7 +407,7 @@ class ArchEdge(Base):
 
     edge_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     architecture_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("architectures.architecture_id", ondelete="CASCADE"), nullable=False
+        String(64), ForeignKey("architectures.architecture_id", ondelete="CASCADE"), nullable=False, index=True
     )
     stable_id: Mapped[str] = mapped_column(String(64), nullable=False)
     source_node_id: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -416,7 +427,7 @@ class ScoreDimension(Base):
 
     score_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     architecture_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("architectures.architecture_id", ondelete="CASCADE"), nullable=False
+        String(64), ForeignKey("architectures.architecture_id", ondelete="CASCADE"), nullable=False, index=True
     )
     dimension: Mapped[str] = mapped_column(String(64), nullable=False)
     weight: Mapped[float] = mapped_column(Float, nullable=False)
@@ -434,7 +445,7 @@ class Explanation(Base):
 
     explanation_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     architecture_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("architectures.architecture_id", ondelete="CASCADE"), nullable=False
+        String(64), ForeignKey("architectures.architecture_id", ondelete="CASCADE"), nullable=False, index=True
     )
     kind: Mapped[str] = mapped_column(String(32), nullable=False)
     reason_code: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -448,10 +459,10 @@ class Artifact(Base):
 
     artifact_id: Mapped[str] = mapped_column(String(64), primary_key=True)
     architecture_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("architectures.architecture_id", ondelete="CASCADE"), nullable=False
+        String(64), ForeignKey("architectures.architecture_id", ondelete="CASCADE"), nullable=False, index=True
     )
     project_id: Mapped[str] = mapped_column(
-        String(64), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False
+        String(64), ForeignKey("projects.project_id", ondelete="CASCADE"), nullable=False, index=True
     )
     kind: Mapped[str] = mapped_column(String(32), default="terraform")
     pattern_id: Mapped[str] = mapped_column(String(64), nullable=False)

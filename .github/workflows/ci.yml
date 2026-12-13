@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   backend:
-    name: Backend (Python 3.12 · Ruff · Pytest · Audit)
+    name: Backend (Python 3.12 · Ruff · Pytest · Coverage · Audit)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -39,8 +39,8 @@ jobs:
       - name: Lint with Ruff
         run: ruff check .
 
-      - name: Run Pytest with coverage
-        run: python -m pytest -v --cov=app --cov-report=term-missing --cov-report=xml
+      - name: Run Pytest with application coverage gate
+        run: python -m pytest -v --cov=app --cov-report=term-missing --cov-report=xml --cov-fail-under=80
 
       - name: Upload backend coverage report
         uses: actions/upload-artifact@v4
@@ -52,8 +52,49 @@ jobs:
       - name: Audit Python runtime dependencies
         run: pip-audit -r requirements.txt
 
+  backend-postgres:
+    name: Backend PostgreSQL Integration (pg8000)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: mcde_ci
+          POSTGRES_PASSWORD: mcde_ci_password
+          POSTGRES_DB: mcde_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U mcde_ci -d mcde_test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Run PostgreSQL integration & migration tests
+        env:
+          TEST_POSTGRES_URL: postgresql://mcde_ci:mcde_ci_password@127.0.0.1:5432/mcde_test
+        run: python -m pytest -v tests/test_postgres_and_concurrency.py tests/test_auth_and_isolation.py
+
   frontend:
-    name: Frontend (Node LTS · TypeScript · Vitest · Build · Audit)
+    name: Frontend (Node 22 LTS · TypeScript · Vitest · Build · Audit)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -96,10 +137,21 @@ jobs:
       - name: Scan repository and history for secrets (Gitleaks)
         run: |
           GITLEAKS_VERSION="8.21.2"
-          curl -sSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
           tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
           chmod +x /tmp/gitleaks
           /tmp/gitleaks detect --source . --config .gitleaks.toml --verbose --redact
+
+      - name: Set up Python 3.12 for generated Terraform validation
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+
+      - name: Install backend deps for dynamic Terraform export
+        working-directory: backend
+        run: pip install -r requirements.txt
 
       - name: Set up Terraform CLI
         uses: hashicorp/setup-terraform@v3
@@ -110,17 +162,56 @@ jobs:
       - name: Verify Terraform formatting
         run: terraform fmt -check -recursive -diff terraform-templates
 
-      - name: Validate Terraform templates in isolated directories (no plan/apply)
+      - name: Validate static & generated Terraform bundles (no plan/apply)
         run: |
           set -euo pipefail
+          export TF_PLUGIN_CACHE_DIR="$(mktemp -d)"
           for pattern_dir in terraform-templates/patterns/*; do
             if [ -d "$pattern_dir" ]; then
-              echo "::group::Validating $pattern_dir"
+              echo "::group::Validating static template $pattern_dir"
               tmp_dir="$(mktemp -d)"
               cp -r "$pattern_dir/." "$tmp_dir/"
+              terraform -chdir="$tmp_dir" fmt -check -no-color
               terraform -chdir="$tmp_dir" init -backend=false -input=false -no-color
               terraform -chdir="$tmp_dir" validate -no-color
               rm -rf "$tmp_dir"
               echo "::endgroup::"
             fi
           done
+
+          gen_root="$(mktemp -d)"
+          PYTHONPATH=backend python - <<'PY' "$gen_root"
+          import os, sys
+          from app.services.terraform import (
+              _render_aws_files,
+              _render_azure_files,
+              _render_gcp_files,
+              _render_hybrid_aws_gcp_files,
+          )
+
+          out_root = sys.argv[1]
+          bundles = {
+              "single-aws-web-api": _render_aws_files("ci-smoke-app", "ap-south-1"),
+              "single-azure-web-api": _render_azure_files("ci-smoke-app", "centralindia"),
+              "single-gcp-web-api": _render_gcp_files("ci-smoke-app", "asia-south1"),
+              "hybrid-aws-gcp-web-api": _render_hybrid_aws_gcp_files("ci-smoke-app", "ap-south-1", "asia-south1"),
+          }
+          for pid, files in bundles.items():
+              pdir = os.path.join(out_root, pid)
+              os.makedirs(pdir, exist_ok=True)
+              for fname, content in files.items():
+                  if fname.endswith(".tf"):
+                      with open(os.path.join(pdir, fname), "w", encoding="utf-8") as fh:
+                          fh.write(content)
+          PY
+
+          for gdir in "$gen_root"/*; do
+            if [ -d "$gdir" ]; then
+              echo "::group::Validating generated artifact $(basename "$gdir")"
+              terraform -chdir="$gdir" fmt -check -no-color
+              terraform -chdir="$gdir" init -backend=false -input=false -no-color
+              terraform -chdir="$gdir" validate -no-color
+              echo "::endgroup::"
+            fi
+          done
+          rm -rf "$gen_root"

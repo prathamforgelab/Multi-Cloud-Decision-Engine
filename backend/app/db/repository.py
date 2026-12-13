@@ -119,15 +119,13 @@ def serialize_analysis_run(
     )
 
 
-def serialize_architecture_graph(db: Session, arch: Architecture) -> ArchitectureGraphResponse:
-    nodes = list(
-        db.scalars(select(ArchNode).where(ArchNode.architecture_id == arch.architecture_id)).all()
-    )
-    nodes.sort(key=lambda n: (ROLE_ORDER.get(n.role, 99), n.stable_id))
-    edges = list(
-        db.scalars(select(ArchEdge).where(ArchEdge.architecture_id == arch.architecture_id)).all()
-    )
-    edges.sort(key=lambda e: (EDGE_ORDER.get(e.stable_id, 99), e.stable_id))
+def _build_graph_response(
+    arch: Architecture,
+    nodes: list[ArchNode],
+    edges: list[ArchEdge],
+) -> ArchitectureGraphResponse:
+    sorted_nodes = sorted(nodes, key=lambda n: (ROLE_ORDER.get(n.role, 99), n.stable_id))
+    sorted_edges = sorted(edges, key=lambda e: (EDGE_ORDER.get(e.stable_id, 99), e.stable_id))
     return ArchitectureGraphResponse(
         architectureId=arch.architecture_id,
         architectureName=arch.name,
@@ -145,7 +143,7 @@ def serialize_architecture_graph(db: Session, arch: Architecture) -> Architectur
                 position=GraphPosition(x=n.position_x, y=n.position_y, z=n.position_z),
                 attributes=n.attributes_json or {},
             )
-            for n in nodes
+            for n in sorted_nodes
         ],
         edges=[
             GraphEdge(
@@ -159,19 +157,29 @@ def serialize_architecture_graph(db: Session, arch: Architecture) -> Architectur
                 crossesProviderBoundary=e.crosses_boundary,
                 egressNote=e.egress_note,
             )
-            for e in edges
+            for e in sorted_edges
         ],
     )
 
 
-def serialize_architecture(db: Session, arch: Architecture, include_graph: bool = True) -> ArchitectureCandidateResponse:
-    dims = list(
-        db.scalars(
-            select(ScoreDimension).where(ScoreDimension.architecture_id == arch.architecture_id)
-        ).all()
+def serialize_architecture_graph(db: Session, arch: Architecture) -> ArchitectureGraphResponse:
+    nodes = list(
+        db.scalars(select(ArchNode).where(ArchNode.architecture_id == arch.architecture_id)).all()
     )
-    dims.sort(key=lambda d: (DIMENSION_ORDER.get(d.dimension, 99), d.dimension))
-    total_raw_weight = sum(d.weight for d in dims) or 100.0
+    edges = list(
+        db.scalars(select(ArchEdge).where(ArchEdge.architecture_id == arch.architecture_id)).all()
+    )
+    return _build_graph_response(arch, nodes, edges)
+
+
+def _format_architecture_candidate(
+    arch: Architecture,
+    dims: list[ScoreDimension],
+    exps: list[Explanation],
+    graph: Optional[ArchitectureGraphResponse],
+) -> ArchitectureCandidateResponse:
+    sorted_dims = sorted(dims, key=lambda d: (DIMENSION_ORDER.get(d.dimension, 99), d.dimension))
+    total_raw_weight = sum(d.weight for d in sorted_dims) or 100.0
     dim_dtos = [
         ScoreDimensionResponse(
             dimension=d.dimension,
@@ -184,16 +192,10 @@ def serialize_architecture(db: Session, arch: Architecture, include_graph: bool 
             weightedContribution=d.weighted_contribution,
             reasonText=d.reason_text,
         )
-        for d in dims
+        for d in sorted_dims
     ]
-    exps = list(
-        db.scalars(
-            select(Explanation).where(Explanation.architecture_id == arch.architecture_id)
-        ).all()
-    )
     kind_order = {"ranking": 0, "sensitivity": 1, "tradeoff": 2, "exclusion": 3}
-    exps.sort(key=lambda e: (kind_order.get(e.kind, 99), e.reason_code))
-    graph = serialize_architecture_graph(db, arch) if (include_graph and arch.feasible) else None
+    sorted_exps = sorted(exps, key=lambda e: (kind_order.get(e.kind, 99), e.reason_code))
     return ArchitectureCandidateResponse(
         architectureId=arch.architecture_id,
         projectId=arch.project_id,
@@ -214,7 +216,7 @@ def serialize_architecture(db: Session, arch: Architecture, include_graph: bool 
         scoreDimensions=dim_dtos,
         explanations=[
             ExplanationResponse(kind=e.kind, reasonCode=e.reason_code, explanation=e.explanation)
-            for e in exps
+            for e in sorted_exps
         ],
         warnings=list(arch.warnings_json or []),
         assumptions=list(arch.assumptions_json or []),
@@ -222,6 +224,54 @@ def serialize_architecture(db: Session, arch: Architecture, include_graph: bool 
         patternId=arch.pattern_id,
         graph=graph,
     )
+
+
+def serialize_architectures(
+    db: Session,
+    archs: list[Architecture],
+    include_graph: bool = True,
+) -> list[ArchitectureCandidateResponse]:
+    """Batch-serialize architecture candidates using 4 IN-queries instead of O(N) per-row queries."""
+    if not archs:
+        return []
+    arch_ids = [a.architecture_id for a in archs]
+
+    dims_by_arch: dict[str, list[ScoreDimension]] = {aid: [] for aid in arch_ids}
+    for dim in db.scalars(select(ScoreDimension).where(ScoreDimension.architecture_id.in_(arch_ids))).all():
+        dims_by_arch[dim.architecture_id].append(dim)
+
+    exps_by_arch: dict[str, list[Explanation]] = {aid: [] for aid in arch_ids}
+    for exp in db.scalars(select(Explanation).where(Explanation.architecture_id.in_(arch_ids))).all():
+        exps_by_arch[exp.architecture_id].append(exp)
+
+    nodes_by_arch: dict[str, list[ArchNode]] = {}
+    edges_by_arch: dict[str, list[ArchEdge]] = {}
+    if include_graph:
+        feasible_ids = [a.architecture_id for a in archs if a.feasible]
+        if feasible_ids:
+            nodes_by_arch = {aid: [] for aid in feasible_ids}
+            for node in db.scalars(select(ArchNode).where(ArchNode.architecture_id.in_(feasible_ids))).all():
+                nodes_by_arch[node.architecture_id].append(node)
+            edges_by_arch = {aid: [] for aid in feasible_ids}
+            for edge in db.scalars(select(ArchEdge).where(ArchEdge.architecture_id.in_(feasible_ids))).all():
+                edges_by_arch[edge.architecture_id].append(edge)
+
+    results: list[ArchitectureCandidateResponse] = []
+    for arch in archs:
+        aid = arch.architecture_id
+        graph = (
+            _build_graph_response(arch, nodes_by_arch.get(aid, []), edges_by_arch.get(aid, []))
+            if (include_graph and arch.feasible)
+            else None
+        )
+        results.append(
+            _format_architecture_candidate(arch, dims_by_arch.get(aid, []), exps_by_arch.get(aid, []), graph)
+        )
+    return results
+
+
+def serialize_architecture(db: Session, arch: Architecture, include_graph: bool = True) -> ArchitectureCandidateResponse:
+    return serialize_architectures(db, [arch], include_graph=include_graph)[0]
 
 
 def record_source_and_analysis(
@@ -410,35 +460,56 @@ def load_or_reset_demo_project(
     return get_project_detail(db, project.project_id)
 
 
+def list_project_summaries(db: Session, projects: list[Project]) -> list[ProjectSummaryResponse]:
+    """Batch-build summaries for a user's project list without N+1 queries."""
+    if not projects:
+        return []
+    pids = [p.project_id for p in projects]
+
+    latest_prof_by_project: dict[str, RequirementProfile] = {}
+    for prof in db.scalars(
+        select(RequirementProfile)
+        .where(RequirementProfile.project_id.in_(pids))
+        .order_by(RequirementProfile.project_id, RequirementProfile.version.desc())
+    ).all():
+        if prof.project_id not in latest_prof_by_project:
+            latest_prof_by_project[prof.project_id] = prof
+
+    arch_counts: dict[str, list[int]] = {pid: [0, 0] for pid in pids}
+    for arch_pid, feasible in db.execute(
+        select(Architecture.project_id, Architecture.feasible).where(Architecture.project_id.in_(pids))
+    ).all():
+        if feasible:
+            arch_counts[arch_pid][0] += 1
+        else:
+            arch_counts[arch_pid][1] += 1
+
+    summaries: list[ProjectSummaryResponse] = []
+    for project in projects:
+        latest_prof = latest_prof_by_project.get(project.project_id)
+        f_count, e_count = arch_counts.get(project.project_id, [0, 0])
+        summaries.append(
+            ProjectSummaryResponse(
+                projectId=project.project_id,
+                name=project.name,
+                description=project.description,
+                inputType=project.input_type,
+                status=project.status,
+                environmentTag=project.environment_tag,
+                retentionUntil=project.retention_until,
+                createdAt=project.created_at,
+                updatedAt=project.updated_at,
+                latestProfileVersion=latest_prof.version if latest_prof else None,
+                latestProfileConfirmed=latest_prof.is_confirmed if latest_prof else False,
+                feasibleCandidateCount=f_count,
+                excludedCandidateCount=e_count,
+            )
+        )
+    return summaries
+
+
 def get_project_summary(db: Session, project: Project) -> ProjectSummaryResponse:
-    profiles = list(
-        db.scalars(
-            select(RequirementProfile)
-            .where(RequirementProfile.project_id == project.project_id)
-            .order_by(RequirementProfile.version.desc())
-        ).all()
-    )
-    latest_prof = profiles[0] if profiles else None
-    archs = list(
-        db.scalars(select(Architecture).where(Architecture.project_id == project.project_id)).all()
-    )
-    feasible_count = sum(1 for a in archs if a.feasible)
-    excluded_count = sum(1 for a in archs if not a.feasible)
-    return ProjectSummaryResponse(
-        projectId=project.project_id,
-        name=project.name,
-        description=project.description,
-        inputType=project.input_type,
-        status=project.status,
-        environmentTag=project.environment_tag,
-        retentionUntil=project.retention_until,
-        createdAt=project.created_at,
-        updatedAt=project.updated_at,
-        latestProfileVersion=latest_prof.version if latest_prof else None,
-        latestProfileConfirmed=latest_prof.is_confirmed if latest_prof else False,
-        feasibleCandidateCount=feasible_count,
-        excludedCandidateCount=excluded_count,
-    )
+    return list_project_summaries(db, [project])[0]
 
 
 def get_project_detail(db: Session, project_id: str) -> ProjectDetailResponse:
@@ -446,7 +517,6 @@ def get_project_detail(db: Session, project_id: str) -> ProjectDetailResponse:
     if project is None:
         raise AppError("PROJECT_NOT_FOUND", f"Project '{project_id}' was not found.", status_code=404)
 
-    summary = get_project_summary(db, project)
     latest_source = db.scalars(
         select(Source)
         .where(Source.project_id == project_id)
@@ -471,13 +541,28 @@ def get_project_detail(db: Session, project_id: str) -> ProjectDetailResponse:
             .order_by(Architecture.feasible.desc(), Architecture.rank_position.asc())
         ).all()
     )
+    latest_prof = profiles[0] if profiles else None
+    feasible_count = sum(1 for a in archs if a.feasible)
+    excluded_count = len(archs) - feasible_count
 
     return ProjectDetailResponse(
-        **summary.model_dump(),
+        projectId=project.project_id,
+        name=project.name,
+        description=project.description,
+        inputType=project.input_type,
+        status=project.status,
+        environmentTag=project.environment_tag,
+        retentionUntil=project.retention_until,
+        createdAt=project.created_at,
+        updatedAt=project.updated_at,
+        latestProfileVersion=latest_prof.version if latest_prof else None,
+        latestProfileConfirmed=latest_prof.is_confirmed if latest_prof else False,
+        feasibleCandidateCount=feasible_count,
+        excludedCandidateCount=excluded_count,
         latestSource=serialize_source(latest_source) if latest_source else None,
         latestAnalysisRun=serialize_analysis_run(db, latest_run, latest_source) if latest_run else None,
         profiles=[serialize_profile(p) for p in profiles],
-        architectures=[serialize_architecture(db, a, include_graph=True) for a in archs],
+        architectures=serialize_architectures(db, archs, include_graph=True),
     )
 
 

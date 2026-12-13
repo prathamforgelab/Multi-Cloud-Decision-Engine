@@ -398,7 +398,7 @@ resource "google_sql_database_instance" "postgres" {
     tier = "db-custom-1-3840"
     ip_configuration {
       ipv4_enabled = false
-      require_ssl  = true
+      ssl_mode     = "ENCRYPTED_ONLY"
     }
   }
 }

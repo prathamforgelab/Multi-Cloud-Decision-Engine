@@ -92,6 +92,7 @@ def test_graph_terraform_and_project_deletion_flow(
     }
     report = artifact["validationReport"]
     assert report["result"] in {"passed_static", "passed_cli"}
+    generated_by_pattern = {top_arch["patternId"]: artifact}
 
     # Report endpoint & ZIP download
     rep_resp = client.get(
@@ -107,6 +108,27 @@ def test_graph_terraform_and_project_deletion_flow(
     with zipfile.ZipFile(io.BytesIO(dl_resp.content), "r") as zf:
         assert "main.tf" in zf.namelist()
         assert "validation-report.json" in zf.namelist()
+
+    # Generate and statically validate Terraform across all other feasible patterns (AWS, Azure, Hybrid)
+    for other_arch in rec["feasibleCandidates"]:
+        if other_arch["patternId"] and other_arch["architectureId"] != arch_id:
+            other_tf = client.post(
+                f"/v1/architectures/{other_arch['architectureId']}/terraform",
+                json={"projectSlug": "psit-demo-api"},
+                headers=auth_headers,
+            )
+            assert other_tf.status_code == 201
+            other_art = other_tf.json()
+            assert other_art["supported"] is True
+            assert other_art["validationReport"]["result"] in {"passed_static", "passed_cli"}
+            assert "Review only — no plan/apply/deployment" in other_art["files"]["README.md"]
+            assert "resource " in other_art["files"]["main.tf"]
+            generated_by_pattern[other_arch["patternId"]] = other_art
+
+    # Google v6 provider schema regression: require_ssl was removed in ~> 6.10 in favor of ssl_mode
+    gcp_main = generated_by_pattern["single-gcp-web-api"]["files"]["main.tf"]
+    assert 'ssl_mode     = "ENCRYPTED_ONLY"' in gcp_main
+    assert "require_ssl" not in gcp_main
 
     # Verify /health, /v1/projects, and /v1/catalogue succeed when DB is configured
     h_ok = client.get("/health")

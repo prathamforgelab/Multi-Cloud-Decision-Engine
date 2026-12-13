@@ -16,7 +16,8 @@ This folder is the Vercel Root Directory for the backend project (`multicloud-de
 - Sessions issue CSPRNG opaque bearer tokens (`mcde_ses_*`) stored only as SHA-256 hashes in `auth_sessions` with finite expiration (`SESSION_TTL_HOURS`) and instant revocation via `POST /v1/auth/logout`.
 - Interactive guests start isolated demo sessions via `POST /v1/auth/demo` (`is_demo=True`), scoping every `POST /v1/demo/load` workspace strictly to that visitor's `user_id`.
 - Every project, finding, requirement profile, recommendation, graph, Blob upload, and Terraform artifact endpoint enforces bearer authentication and strict project ownership (`403 FORBIDDEN` even when IDs are known).
-- Auth, demo creation, write, and upload routes enforce sliding-window rate limits (`429 RATE_LIMIT_EXCEEDED` with `Retry-After`).
+- Auth, demo creation, write, and upload routes enforce **database-backed shared rate limiting** (`rate_limit_counters`, `429 RATE_LIMIT_EXCEEDED` with `Retry-After`) so limits remain consistent across multiple Vercel serverless instances (falling back to in-process memory only when no DB is configured).
+- Production region (`bom1` Mumbai) and test/dev exclusions are configured via `vercel.json` and `.vercelignore`.
 
 ## Database & Safe Additive Migrations
 

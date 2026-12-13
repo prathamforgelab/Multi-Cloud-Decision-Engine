@@ -1,14 +1,19 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Box, FileCode2, ListTree, Network } from "lucide-react";
 import { api, ApiError } from "../lib/api";
 import { ROLE_LABELS } from "../lib/format";
 import { useWorkspace } from "../context/WorkspaceContext";
-import { Architecture2DView } from "../components/Architecture2DView";
-import { Architecture3DView } from "../components/Architecture3DView";
 import { ProjectWorkflowBar } from "../components/ProjectWorkflowBar";
 import { EmptyState, NoticeBanner, PanelSkeleton, ProviderBadge, StatusBadge } from "../components/ui";
 import type { ArchitectureGraph } from "../types/domain";
+
+const Architecture2DView = lazy(() =>
+  import("../components/Architecture2DView").then((m) => ({ default: m.Architecture2DView }))
+);
+const Architecture3DView = lazy(() =>
+  import("../components/Architecture3DView").then((m) => ({ default: m.Architecture3DView }))
+);
 
 export function ArchitectureStudioPage() {
   const { id, archId } = useParams<{ id?: string; archId?: string }>();
@@ -227,21 +232,25 @@ export function ArchitectureStudioPage() {
               </div>
 
               {viewMode === "2d" && (
-                <Architecture2DView
-                  graph={graph}
-                  selectedNodeId={selectedNodeId}
-                  selectedEdgeId={selectedEdgeId}
-                  onSelectNode={handleSelectNode}
-                  onSelectEdge={handleSelectEdge}
-                />
+                <Suspense fallback={<PanelSkeleton lines={5} />}>
+                  <Architecture2DView
+                    graph={graph}
+                    selectedNodeId={selectedNodeId}
+                    selectedEdgeId={selectedEdgeId}
+                    onSelectNode={handleSelectNode}
+                    onSelectEdge={handleSelectEdge}
+                  />
+                </Suspense>
               )}
 
               {viewMode === "3d" && (
-                <Architecture3DView
-                  graph={graph}
-                  selectedNodeId={selectedNodeId}
-                  onSelectNode={handleSelectNode}
-                />
+                <Suspense fallback={<PanelSkeleton lines={5} />}>
+                  <Architecture3DView
+                    graph={graph}
+                    selectedNodeId={selectedNodeId}
+                    onSelectNode={handleSelectNode}
+                  />
+                </Suspense>
               )}
 
               {/* Provider boundary legend */}

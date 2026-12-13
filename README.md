@@ -1,7 +1,7 @@
 # Multi-Cloud Decision Engine: An Explainable Cloud Architecture Recommendation and Optimization Platform
 
 **Project ID:** `28_CSAI_4A_14` · **Institution:** Pranveer Singh Institute of Technology, Kanpur  
-**Department:** Computer Science and Engineering (Artificial Intelligence) · **Supervisor:** Dr. Vipin Kumar Jaiswal
+**Department:** Computer Science and Engineering (Artificial Intelligence).
 
 > **Important Scope Notice:** This application is a rule-based **decision-support and review artifact generator**. It never executes imported source code, does not accept AWS/Azure/GCP credentials, and never deploys infrastructure or runs `terraform plan` / `terraform apply`.
 
@@ -14,15 +14,19 @@
 - **Documentation Map:**
   - Architecture & Module Boundaries: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
   - API & Security Reference: [docs/API_AND_SECURITY.md](docs/API_AND_SECURITY.md)
+  - Deployment Guide (Free Tier / Mumbai `bom1`): [docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md)
+  - Production Verification Runbook: [docs/PRODUCTION_VERIFICATION.md](docs/PRODUCTION_VERIFICATION.md)
+  - Troubleshooting Guide: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)
   - PostgreSQL DDL Reference: [docs/DATABASE_SCHEMA.sql](docs/DATABASE_SCHEMA.sql)
   - Proposed Evaluation Protocol: [docs/EVALUATION_PLAN.md](docs/EVALUATION_PLAN.md)
 - **Core Pipeline:**
-  1. **Authentication & Ownership Isolation:** PBKDF2-HMAC-SHA256 user accounts (`POST /v1/auth/register`, `POST /v1/auth/login`), expiring/revocable CSPRNG bearer sessions, sliding-window rate limiting, fail-closed production CORS, and isolated guest demo workspaces (`POST /v1/auth/demo` + `POST /v1/demo/load`). All workspace APIs enforce strict per-user ownership (`403 FORBIDDEN`).
-  2. **Import Gateway & Vercel Blob Support:** Sample repository fixture, bounded read-only GitHub inspection, safe ZIP inspection (`50` MB direct locally; `4.0` MiB direct serverless headroom under Vercel's `4.5` MB limit plus short-lived server-signed Vercel Blob direct uploads up to `50` MB with SSRF URL pinning and `finally:` Blob deletion).
-  3. **Static Analyzer:** Rule-based manifest/source detector (`static-rules-demo-1.0`) with automatic credential/key/token redaction (`[REDACTED_*]`) and explicit user confirmation controls.
-  4. **Requirement Manager:** Immutable sequential `RequirementProfile` versions tracking provenance (`inferred`, `user-entered`, `demo-fixture`) and enforcing an explicit confirmation gate prior to ranking.
-  5. **Decision Engine & Estimator:** Generates single-cloud and pairwise hybrid candidates (hard cap 2 providers); validates hard budgets (rejecting incomplete cost estimates), explicit encryption at rest/in transit & custom security controls, component vs serial composite architecture availability, and per-service region residency; produces normalized reproducible dimension scores (`totalScore == sum(weightedContribution)`) and consistent hybrid-margin explanations.
-  6. **Shared Graph Serializer & Terraform Lab:** Produces one deterministic provider-neutral graph (`2D`, `3D`, and keyboard-accessible index), renders allowlisted Terraform templates (`single-aws-web-api`, `single-azure-web-api`, `single-gcp-web-api`, `hybrid-aws-gcp-web-api`) with static checks (+ optional isolated `terraform fmt -check`), and downloads review-only ZIP bundles via authenticated fetch requests.
+  1. **Authentication & Ownership Isolation:** PBKDF2-HMAC-SHA256 user accounts (`POST /v1/auth/register`, `POST /v1/auth/login`), expiring/revocable CSPRNG bearer sessions, shared PostgreSQL/SQLite database-backed rate limiting (`rate_limit_counters`), fail-closed production CORS, and isolated guest demo workspaces (`POST /v1/auth/demo` + `POST /v1/demo/load`). All workspace APIs enforce strict per-user ownership (`403 FORBIDDEN`).
+  2. **Frontend Code Splitting & Performance:** Route-level `React.lazy`/`Suspense` splitting and lazy loading for 2D (`@xyflow/react`) and 3D (`three`) graph components keep the initial bundle compact while preserving responsive desktop and mobile UX.
+  3. **Import Gateway & Vercel Blob Support:** Sample repository fixture, bounded read-only GitHub inspection, safe ZIP inspection (`50` MB direct locally; `4.0` MiB direct serverless headroom under Vercel's `4.5` MB limit plus short-lived server-signed Vercel Blob direct uploads up to `50` MB with SSRF URL pinning and `finally:` Blob deletion).
+  4. **Static Analyzer:** Rule-based manifest/source detector (`static-rules-demo-1.0`) with automatic credential/key/token redaction (`[REDACTED_*]`) and explicit user confirmation controls.
+  5. **Requirement Manager:** Immutable sequential `RequirementProfile` versions tracking provenance (`inferred`, `user-entered`, `demo-fixture`) and enforcing an explicit confirmation gate prior to ranking.
+  6. **Decision Engine & Estimator:** Generates single-cloud and pairwise hybrid candidates (hard cap 2 providers); validates hard budgets (rejecting incomplete cost estimates), explicit encryption at rest/in transit & custom security controls, component vs serial composite architecture availability, and per-service region residency; produces normalized reproducible dimension scores (`totalScore == sum(weightedContribution)`) and consistent hybrid-margin explanations.
+  7. **Shared Graph Serializer & Terraform Lab:** Produces one deterministic provider-neutral graph (`2D`, `3D`, and keyboard-accessible index), renders allowlisted Terraform templates (`single-aws-web-api`, `single-azure-web-api`, `single-gcp-web-api`, `hybrid-aws-gcp-web-api`) with static checks (+ optional isolated `terraform fmt -check`), and downloads review-only ZIP bundles via authenticated fetch requests.
 
 ---
 
@@ -113,22 +117,25 @@
   npm run build
   npm audit --audit-level=high
   ```
+- **End-to-End Browser Verification (`scripts/e2e_playwright.py`):**
+  Runs Chromium headless Playwright flows across desktop (`1440x900`) and mobile (`390x844`) viewports covering auth, isolated demo sessions, intake/ZIP upload, confirmation, scoring, 2D/3D studio, Terraform ZIP export, and project deletion.
 - **GitHub Actions CI (`.github/workflows/ci.yml`) & Dependabot (`.github/dependabot.yml`):**
-  Runs Python 3.12 Ruff + Pytest + coverage + `pip-audit`, Node 22 `npm ci` + `tsc` + Vitest + production build + `npm audit`, Gitleaks secret scanning (`.gitleaks.toml`), and isolated `terraform fmt -check` + `terraform init -backend=false && terraform validate` (never executing `terraform plan` or `apply`).
+  Runs Python 3.12 Ruff + Pytest + 80% coverage gate + `pip-audit`, a dedicated `postgres:16-alpine` integration job (`pg8000` + additive migrations), Node 22 `npm ci` + `tsc` + Vitest + production build + `npm audit`, Gitleaks secret scanning (`.gitleaks.toml`), and isolated `terraform fmt -check` + `terraform init -backend=false && terraform validate` across both static templates and generated HCL bundles (never executing `terraform plan` or `apply`).
 
 ---
 
-## Deploying to Vercel (Two Projects, One Repository)
+## Deploying to Vercel (Two Projects, One Repository, Free Tier)
 
-Deploy `frontend/` and `backend/` as **two independent Vercel projects** connected to this repository:
+See [docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md) and [docs/PRODUCTION_VERIFICATION.md](docs/PRODUCTION_VERIFICATION.md) for the complete ₹0 India (`bom1` / `ap-south-1`) deployment guide and verification runbook. Deploy `frontend/` and `backend/` as **two independent Vercel projects**:
 
 1. **`multicloud-decision-engine-api` (Backend):**
    - Root Directory: `backend`
    - Entrypoint: `backend/api/index.py` (exports `app` from `app/main.py`)
+   - Region & exclusions configured in `backend/vercel.json` (`"regions": ["bom1"]`) and `backend/.vercelignore`
    - Python version: `3.12` (`backend/.python-version`)
-   - Connect external PostgreSQL (Neon or Supabase) via `DATABASE_URL`
+   - Connect free-tier external PostgreSQL (Supabase or Neon in Mumbai `ap-south-1`) via `DATABASE_URL`
    - Set `APP_ENV=production` and `CORS_ORIGINS=https://<your-frontend-domain>`
-   - Optionally connect a Vercel Blob store (`BLOB_READ_WRITE_TOKEN` + matching `BLOB_ACCESS_MODE=private|public`)
+   - Optionally connect a private Vercel Blob store (`BLOB_READ_WRITE_TOKEN` + `BLOB_ACCESS_MODE=private`)
    - Verify `GET https://<backend-project>.vercel.app/health` returns HTTP `200` and `"connected": true`
 
 2. **`multicloud-decision-engine-web` (Frontend):**

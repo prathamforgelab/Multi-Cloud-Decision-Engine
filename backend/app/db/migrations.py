@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 import logging
+import time
 
 from sqlalchemy import inspect, select, text
 from sqlalchemy.engine import Engine
@@ -51,6 +52,8 @@ def _apply_additive_migrations(engine: Engine) -> None:
             conn.execute(text(stmt))
         if "updated_at" not in existing_user_cols:
             conn.execute(text("UPDATE users SET updated_at = created_at WHERE updated_at IS NULL"))
+        if "projects" in table_names:
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_projects_user_id ON projects (user_id)"))
 
 
 def cleanup_expired_records(
@@ -59,10 +62,10 @@ def cleanup_expired_records(
     *,
     delete_remote_blob_fn=None,
 ) -> dict[str, int]:
-    """Safely remove expired sessions, temporary blob uploads, and expired demo user data."""
+    """Safely remove expired sessions, temporary blob uploads, rate-limit windows, and expired demo data."""
     cfg = settings or get_settings()
     now = datetime.now(timezone.utc)
-    from app.db.models import AuthSession, PendingBlobUpload, User
+    from app.db.models import AuthSession, PendingBlobUpload, RateLimitCounter, User
 
     sessions_removed = 0
     uploads_cleaned = 0
@@ -119,7 +122,16 @@ def cleanup_expired_records(
             db.delete(du)
             demo_users_removed += 1
 
-    if sessions_removed or uploads_cleaned or demo_users_removed:
+    stale_window_cutoff = int(time.time() // 60) - 5
+    stale_rate_rows = list(
+        db.scalars(
+            select(RateLimitCounter).where(RateLimitCounter.window_id < stale_window_cutoff)
+        ).all()
+    )
+    for row in stale_rate_rows:
+        db.delete(row)
+
+    if sessions_removed or uploads_cleaned or demo_users_removed or stale_rate_rows:
         db.flush()
 
     return {

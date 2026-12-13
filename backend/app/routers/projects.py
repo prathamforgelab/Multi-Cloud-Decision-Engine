@@ -14,12 +14,12 @@ from app.db.models import AnalysisRun, Architecture, Finding, Project, Requireme
 from app.db.repository import (
     create_project_record,
     get_project_detail,
-    get_project_summary,
+    list_project_summaries,
     load_or_reset_demo_project,
     record_source_and_analysis,
     seed_sample_for_project,
     serialize_analysis_run,
-    serialize_architecture,
+    serialize_architectures,
     serialize_profile,
 )
 from app.db.seed import SAMPLE_REPO_FILES
@@ -76,7 +76,7 @@ def list_projects(
             .order_by(Project.updated_at.desc())
         ).all()
     )
-    return [get_project_summary(db, p) for p in projects]
+    return list_project_summaries(db, projects)
 
 
 @router.post("/projects", response_model=ProjectDetailResponse, status_code=status.HTTP_201_CREATED)
@@ -405,7 +405,7 @@ def list_architectures(
             .order_by(Architecture.feasible.desc(), Architecture.rank_position.asc())
         ).all()
     )
-    return [serialize_architecture(db, a, include_graph=True) for a in archs]
+    return serialize_architectures(db, archs, include_graph=True)
 
 
 @router.get("/demo/sample-files")

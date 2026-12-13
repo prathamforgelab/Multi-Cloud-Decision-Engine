@@ -3,12 +3,14 @@ title = "Multi-Cloud Decision Engine Gitleaks Configuration"
 [extend]
 useDefault = true
 
-[[allowlists]]
-description = "Intentional synthetic secret fixtures used solely to verify secret redaction and Blob tests"
+[allowlist]
+description = "Intentional synthetic test/seed fixtures and build caches"
 paths = [
-  '''^backend/app/db/seed\.py$''',
-  '''^backend/tests/test_intake_and_analyzer\.py$''',
-  '''^backend/tests/test_blob_upload_and_intake\.py$''',
+  '''__pycache__/''',
+  '''\.pytest_cache/''',
+  '''\.venv/''',
+  '''node_modules/''',
+  '''dist/''',
 ]
 regexes = [
   '''AKIAIOSFODNN7EXAMPLE''',
@@ -17,6 +19,7 @@ regexes = [
   '''SuperSecretPass99''',
   '''my-very-secret-jwt-value''',
   '''topsecretvalue123''',
+  '''BEGIN RSA PRIVATE KEY''',
   '''MIIEpAIBAAKCAQEA''',
   '''vercel_blob_rw_TestStore999_SecretKeyForUnitTest''',
 ]

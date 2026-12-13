@@ -24,7 +24,7 @@ PG8000_SAFE_QUERY_PARAMS = {"application_name", "replication"}
 def _normalize_db_url_and_args(raw_url: str) -> tuple[str, dict[str, Any], str]:
     """Normalize PostgreSQL and SQLite URLs for SQLAlchemy + pg8000 / sqlite3."""
     if raw_url.startswith("sqlite"):
-        return raw_url, {"check_same_thread": False}, "sqlite"
+        return raw_url, {"check_same_thread": False, "timeout": 10}, "sqlite"
 
     parsed = urlparse(raw_url)
     scheme = parsed.scheme.lower()

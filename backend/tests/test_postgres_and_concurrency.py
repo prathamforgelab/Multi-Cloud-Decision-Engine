@@ -297,3 +297,23 @@ def test_live_postgresql_pg8000_lifecycle_and_migrations(monkeypatch: pytest.Mon
     reset_engine_cache()
     reset_initialization_cache()
     reset_rate_limiter()
+
+
+def test_init_db_tolerates_concurrent_ddl_race_when_tables_exist(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Simulate concurrent cold-start PostgreSQL create_all IntegrityError when schema already landed."""
+    from app.db.base import Base
+    from app.db.migrations import init_db
+
+    eng = create_engine(f"sqlite:///{tmp_path / 'race_ddl.db'}", future=True)
+    Base.metadata.create_all(bind=eng)
+    sf = sessionmaker(bind=eng, autoflush=False, autocommit=False, expire_on_commit=False)
+
+    def _raise_race(*args, **kwargs):  # type: ignore[no-untyped-def]
+        raise IntegrityError("CREATE TABLE auth_sessions ...", {}, Exception("duplicate type auth_sessions"))
+
+    monkeypatch.setattr(Base.metadata, "create_all", _raise_race)
+    init_db(eng, sf)
+    assert "auth_sessions" in inspect(eng).get_table_names()
+    eng.dispose()

@@ -9,6 +9,8 @@ import {
   FileCode2,
   FolderKanban,
   LayoutDashboard,
+  LogIn,
+  LogOut,
   Menu,
   Network,
   ShieldCheck,
@@ -28,6 +30,7 @@ const NAV_ITEMS = [
 
 function getBreadcrumbs(pathname: string, projectName?: string): Array<{ label: string; to?: string }> {
   if (pathname === "/") return [{ label: "Overview" }];
+  if (pathname === "/auth") return [{ label: "Overview", to: "/" }, { label: "Account & Session" }];
   if (pathname === "/projects") return [{ label: "Overview", to: "/" }, { label: "Projects" }];
   if (pathname.startsWith("/projects/")) {
     const parts = pathname.split("/").filter(Boolean);
@@ -61,6 +64,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
   const {
     health,
+    authUser,
+    sessionKind,
+    authExpiresAt,
+    isAuthenticated,
+    logout,
     projects,
     activeProject,
     selectProject,
@@ -195,12 +203,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </label>
               <select
                 id="top-project-select"
-                className="rounded-control border border-line bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-ink focus:border-cobalt-600 focus:outline-none max-w-[200px]"
+                disabled={!isAuthenticated}
+                className="rounded-control border border-line bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-ink focus:border-cobalt-600 focus:outline-none max-w-[200px] disabled:opacity-60"
                 value={activeProject?.projectId || ""}
                 onChange={(e) => void handleProjectSwitch(e.target.value)}
               >
                 <option value="" disabled>
-                  {projects.length === 0 ? "No project loaded" : "Select project..."}
+                  {!isAuthenticated
+                    ? "Sign in to load projects"
+                    : projects.length === 0
+                      ? "No project loaded"
+                      : "Select project..."}
                 </option>
                 {projects.map((p) => (
                   <option key={p.projectId} value={p.projectId}>
@@ -213,26 +226,60 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {envBadge}
               </span>
 
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setProfileOpen((v) => !v)}
-                  className="inline-flex items-center gap-1.5 rounded-control border border-line bg-white px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-slate-50"
-                  aria-expanded={profileOpen}
+              {isAuthenticated && authUser ? (
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setProfileOpen((v) => !v)}
+                    className="inline-flex items-center gap-1.5 rounded-control border border-line bg-white px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-slate-50"
+                    aria-expanded={profileOpen}
+                  >
+                    <User className="h-3.5 w-3.5 text-cobalt-600" aria-hidden="true" />
+                    <span className="hidden sm:inline max-w-[140px] truncate">
+                      {authUser.isDemo ? "Demo Session" : authUser.name}
+                    </span>
+                  </button>
+                  {profileOpen && (
+                    <div className="absolute right-0 mt-2 w-72 panel-surface p-3.5 text-xs space-y-2.5 z-50">
+                      <div className="space-y-0.5">
+                        <p className="font-semibold text-ink truncate">{authUser.name}</p>
+                        <p className="text-muted font-mono truncate">{authUser.email}</p>
+                        <p className="text-[11px] text-cobalt-700 font-medium">
+                          {sessionKind === "demo" ? "Isolated Demo Workspace" : "Authenticated Account"}
+                        </p>
+                        {authExpiresAt && (
+                          <p className="text-[11px] text-muted">
+                            Session expires {new Date(authExpiresAt).toLocaleString()}
+                          </p>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-muted border-t border-line pt-2">
+                        Project ID: 28_CSAI_4A_14 · PSIT Kanpur. Decision-support only; no live
+                        cloud deployments enabled.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileOpen(false);
+                          void logout().then(() => navigate("/"));
+                        }}
+                        className="btn-secondary w-full !py-1.5 text-xs"
+                      >
+                        <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                        Sign Out
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <Link
+                  to="/auth"
+                  className="inline-flex items-center gap-1.5 rounded-control border border-cobalt-200 bg-cobalt-50 px-2.5 py-1.5 text-xs font-semibold text-cobalt-700 hover:bg-cobalt-100"
                 >
-                  <User className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
-                  <span className="hidden sm:inline">PSIT Demo</span>
-                </button>
-                {profileOpen && (
-                  <div className="absolute right-0 mt-2 w-64 panel-surface p-3.5 text-xs space-y-2 z-50">
-                    <p className="font-semibold text-ink">Project ID: 28_CSAI_4A_14</p>
-                    <p className="text-muted">Pranveer Singh Institute of Technology, Kanpur</p>
-                    <p className="text-muted border-t border-line pt-2">
-                      Decision-support demo. No cloud credentials or live deployments enabled.
-                    </p>
-                  </div>
-                )}
-              </div>
+                  <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Sign In</span>
+                </Link>
+              )}
             </div>
           </div>
 

@@ -1,7 +1,9 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { WorkspaceProvider } from "./context/WorkspaceContext";
 import { AppShell } from "./components/AppShell";
+import { AuthGate } from "./components/AuthGate";
 import { OverviewPage } from "./pages/OverviewPage";
+import { AuthPage } from "./pages/AuthPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { ProjectIntakePage } from "./pages/ProjectIntakePage";
 import { StaticAnalysisPage } from "./pages/StaticAnalysisPage";
@@ -18,18 +20,89 @@ export function AppRoutes() {
     <AppShell>
       <Routes>
         <Route path="/" element={<OverviewPage />} />
-        <Route path="/projects" element={<ProjectsPage />} />
-        <Route path="/projects/:id/intake" element={<ProjectIntakePage />} />
-        <Route path="/projects/:id/analysis" element={<StaticAnalysisPage />} />
-        <Route path="/projects/:id/requirements" element={<RequirementReviewPage />} />
-        <Route path="/projects/:id/results" element={<RecommendationResultsPage />} />
-        <Route path="/projects/:id/compare" element={<CompareArchitecturesPage />} />
-        <Route path="/projects/:id/studio/:archId?" element={<ArchitectureStudioPage />} />
-        <Route path="/projects/:id/terraform/:archId?" element={<TerraformLabPage />} />
-        <Route path="/studio" element={<ArchitectureStudioPage />} />
+        <Route path="/auth" element={<AuthPage />} />
         <Route path="/catalogue" element={<ServiceCataloguePage />} />
-        <Route path="/terraform" element={<TerraformLabPage />} />
         <Route path="/about" element={<ResearchAboutPage />} />
+        <Route
+          path="/projects"
+          element={
+            <AuthGate>
+              <ProjectsPage />
+            </AuthGate>
+          }
+        />
+        <Route
+          path="/projects/:id/intake"
+          element={
+            <AuthGate>
+              <ProjectIntakePage />
+            </AuthGate>
+          }
+        />
+        <Route
+          path="/projects/:id/analysis"
+          element={
+            <AuthGate>
+              <StaticAnalysisPage />
+            </AuthGate>
+          }
+        />
+        <Route
+          path="/projects/:id/requirements"
+          element={
+            <AuthGate>
+              <RequirementReviewPage />
+            </AuthGate>
+          }
+        />
+        <Route
+          path="/projects/:id/results"
+          element={
+            <AuthGate>
+              <RecommendationResultsPage />
+            </AuthGate>
+          }
+        />
+        <Route
+          path="/projects/:id/compare"
+          element={
+            <AuthGate>
+              <CompareArchitecturesPage />
+            </AuthGate>
+          }
+        />
+        <Route
+          path="/projects/:id/studio/:archId?"
+          element={
+            <AuthGate>
+              <ArchitectureStudioPage />
+            </AuthGate>
+          }
+        />
+        <Route
+          path="/projects/:id/terraform/:archId?"
+          element={
+            <AuthGate>
+              <TerraformLabPage />
+            </AuthGate>
+          }
+        />
+        <Route
+          path="/studio"
+          element={
+            <AuthGate>
+              <ArchitectureStudioPage />
+            </AuthGate>
+          }
+        />
+        <Route
+          path="/terraform"
+          element={
+            <AuthGate>
+              <TerraformLabPage />
+            </AuthGate>
+          }
+        />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </AppShell>

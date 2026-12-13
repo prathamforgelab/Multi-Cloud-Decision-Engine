@@ -2,12 +2,13 @@
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Request, Response, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import AppError
+from app.core.rate_limit import enforce_rate_limit
 from app.db.base import get_db
 from app.db.models import AnalysisRun, Architecture, Finding, Project, RequirementProfile, Source
 from app.db.repository import (
@@ -37,6 +38,7 @@ from app.schemas.domain import (
     RequirementProfileResponse,
     RequirementProfileUpsertRequest,
 )
+from app.services.auth import AuthContext, get_current_auth, get_owned_project_or_raise
 from app.services.engine import generate_recommendations
 from app.services.intake import fetch_github_readonly, inspect_zip_bytes
 from app.services.requirements import create_profile_version, get_confirmed_profile_or_raise
@@ -44,34 +46,58 @@ from app.services.requirements import create_profile_version, get_confirmed_prof
 router = APIRouter(prefix="/v1", tags=["projects"])
 
 
-def _get_project_or_404(db: Session, project_id: str) -> Project:
-    project = db.get(Project, project_id)
-    if project is None:
-        raise AppError("PROJECT_NOT_FOUND", f"Project '{project_id}' was not found.", status_code=404)
-    return project
-
-
 @router.post("/demo/load", response_model=ProjectDetailResponse, status_code=status.HTTP_201_CREATED)
-def load_demo_project(db: Session = Depends(get_db)) -> ProjectDetailResponse:
-    """One-click Load Demo Project endpoint that seeds a complete offline sample journey."""
+def load_demo_project(
+    request: Request,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+) -> ProjectDetailResponse:
+    """Create or reset a user-isolated seeded demo project for offline demonstration."""
     settings = get_settings()
-    return load_or_reset_demo_project(db, settings)
+    enforce_rate_limit(
+        request,
+        bucket="project_write",
+        limit=settings.write_rate_limit_per_minute,
+        subject=auth.user.user_id,
+        settings=settings,
+    )
+    return load_or_reset_demo_project(db, settings, user_id=auth.user.user_id)
 
 
 @router.get("/projects", response_model=list[ProjectSummaryResponse])
-def list_projects(db: Session = Depends(get_db)) -> list[ProjectSummaryResponse]:
-    projects = list(db.scalars(select(Project).order_by(Project.updated_at.desc())).all())
+def list_projects(
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+) -> list[ProjectSummaryResponse]:
+    projects = list(
+        db.scalars(
+            select(Project)
+            .where(Project.user_id == auth.user.user_id)
+            .order_by(Project.updated_at.desc())
+        ).all()
+    )
     return [get_project_summary(db, p) for p in projects]
 
 
 @router.post("/projects", response_model=ProjectDetailResponse, status_code=status.HTTP_201_CREATED)
 def create_project(
-    payload: ProjectCreateRequest, db: Session = Depends(get_db)
+    payload: ProjectCreateRequest,
+    request: Request,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
 ) -> ProjectDetailResponse:
     settings = get_settings()
+    enforce_rate_limit(
+        request,
+        bucket="project_write",
+        limit=settings.write_rate_limit_per_minute,
+        subject=auth.user.user_id,
+        settings=settings,
+    )
     project = create_project_record(
         db=db,
         settings=settings,
+        user_id=auth.user.user_id,
         name=payload.name.strip(),
         description=payload.description.strip(),
         input_type=payload.inputType,
@@ -83,13 +109,22 @@ def create_project(
 
 
 @router.get("/projects/{project_id}", response_model=ProjectDetailResponse)
-def get_project(project_id: str, db: Session = Depends(get_db)) -> ProjectDetailResponse:
+def get_project(
+    project_id: str,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+) -> ProjectDetailResponse:
+    get_owned_project_or_raise(db, project_id, auth.user)
     return get_project_detail(db, project_id)
 
 
 @router.delete("/projects/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_project(project_id: str, db: Session = Depends(get_db)) -> Response:
-    project = _get_project_or_404(db, project_id)
+def delete_project(
+    project_id: str,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+) -> Response:
+    project = get_owned_project_or_raise(db, project_id, auth.user)
     db.delete(project)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -99,10 +134,19 @@ def delete_project(project_id: str, db: Session = Depends(get_db)) -> Response:
 def import_github(
     project_id: str,
     payload: GitHubImportRequest,
+    request: Request,
+    auth: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_db),
 ) -> ImportJobResponse:
-    project = _get_project_or_404(db, project_id)
+    project = get_owned_project_or_raise(db, project_id, auth.user)
     settings = get_settings()
+    enforce_rate_limit(
+        request,
+        bucket="project_import",
+        limit=settings.write_rate_limit_per_minute,
+        subject=auth.user.user_id,
+        settings=settings,
+    )
 
     if payload.mode == "sample":
         source, run = seed_sample_for_project(db, project)
@@ -148,11 +192,20 @@ def import_github(
 @router.post("/projects/{project_id}/imports/zip", response_model=ImportJobResponse)
 async def import_zip(
     project_id: str,
+    request: Request,
     file: UploadFile = File(...),
+    auth: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_db),
 ) -> ImportJobResponse:
-    project = _get_project_or_404(db, project_id)
+    project = get_owned_project_or_raise(db, project_id, auth.user)
     settings = get_settings()
+    enforce_rate_limit(
+        request,
+        bucket="project_import",
+        limit=settings.write_rate_limit_per_minute,
+        subject=auth.user.user_id,
+        settings=settings,
+    )
 
     filename = file.filename or "upload.zip"
     if not filename.lower().endswith(".zip"):
@@ -200,9 +253,12 @@ async def import_zip(
 
 @router.get("/projects/{project_id}/analysis-runs/{run_id}", response_model=AnalysisRunResponse)
 def get_analysis_run(
-    project_id: str, run_id: str, db: Session = Depends(get_db)
+    project_id: str,
+    run_id: str,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
 ) -> AnalysisRunResponse:
-    _get_project_or_404(db, project_id)
+    get_owned_project_or_raise(db, project_id, auth.user)
     if run_id == "latest":
         run = db.scalars(
             select(AnalysisRun)
@@ -228,9 +284,10 @@ def update_finding(
     project_id: str,
     finding_id: str,
     payload: FindingUpdateRequest,
+    auth: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_db),
 ) -> FindingResponse:
-    _get_project_or_404(db, project_id)
+    get_owned_project_or_raise(db, project_id, auth.user)
     finding = db.get(Finding, finding_id)
     if finding is None:
         raise AppError("FINDING_NOT_FOUND", f"Finding '{finding_id}' was not found.", status_code=404)
@@ -254,9 +311,11 @@ def update_finding(
 
 @router.get("/projects/{project_id}/requirement-profiles", response_model=list[RequirementProfileResponse])
 def list_requirement_profiles(
-    project_id: str, db: Session = Depends(get_db)
+    project_id: str,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
 ) -> list[RequirementProfileResponse]:
-    _get_project_or_404(db, project_id)
+    get_owned_project_or_raise(db, project_id, auth.user)
     profiles = list(
         db.scalars(
             select(RequirementProfile)
@@ -271,9 +330,19 @@ def list_requirement_profiles(
 def upsert_requirement_profile(
     project_id: str,
     payload: RequirementProfileUpsertRequest,
+    request: Request,
+    auth: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_db),
 ) -> RequirementProfileResponse:
-    project = _get_project_or_404(db, project_id)
+    project = get_owned_project_or_raise(db, project_id, auth.user)
+    settings = get_settings()
+    enforce_rate_limit(
+        request,
+        bucket="project_write",
+        limit=settings.write_rate_limit_per_minute,
+        subject=auth.user.user_id,
+        settings=settings,
+    )
     profile = create_profile_version(db, project, payload)
     db.commit()
     return serialize_profile(profile)
@@ -282,10 +351,20 @@ def upsert_requirement_profile(
 @router.post("/projects/{project_id}/recommendations", response_model=RecommendationSetResponse)
 def run_recommendations(
     project_id: str,
+    request: Request,
     payload: RecommendationRunRequest | None = None,
+    auth: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_db),
 ) -> RecommendationSetResponse:
-    project = _get_project_or_404(db, project_id)
+    project = get_owned_project_or_raise(db, project_id, auth.user)
+    settings = get_settings()
+    enforce_rate_limit(
+        request,
+        bucket="project_compute",
+        limit=settings.write_rate_limit_per_minute,
+        subject=auth.user.user_id,
+        settings=settings,
+    )
     req = payload or RecommendationRunRequest()
     profile = get_confirmed_profile_or_raise(db, project_id, req.profileVersion)
 
@@ -314,9 +393,11 @@ def run_recommendations(
 
 @router.get("/projects/{project_id}/architectures", response_model=list[ArchitectureCandidateResponse])
 def list_architectures(
-    project_id: str, db: Session = Depends(get_db)
+    project_id: str,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
 ) -> list[ArchitectureCandidateResponse]:
-    _get_project_or_404(db, project_id)
+    get_owned_project_or_raise(db, project_id, auth.user)
     archs = list(
         db.scalars(
             select(Architecture)

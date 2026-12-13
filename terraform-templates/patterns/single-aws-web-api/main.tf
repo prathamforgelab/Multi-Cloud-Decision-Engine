@@ -31,15 +31,15 @@ resource "aws_secretsmanager_secret" "db_connection" {
 }
 
 resource "aws_db_instance" "postgres" {
-  identifier              = "${var.project_slug}-postgres"
-  engine                  = "postgres"
-  engine_version          = "16.4"
-  instance_class          = "db.t4g.small"
-  allocated_storage       = var.db_allocated_storage_gb
-  storage_encrypted       = true
-  publicly_accessible     = false
-  skip_final_snapshot     = true
-  username                = "app_admin"
+  identifier                  = "${var.project_slug}-postgres"
+  engine                      = "postgres"
+  engine_version              = "16.4"
+  instance_class              = "db.t4g.small"
+  allocated_storage           = var.db_allocated_storage_gb
+  storage_encrypted           = true
+  publicly_accessible         = false
+  skip_final_snapshot         = true
+  username                    = "app_admin"
   manage_master_user_password = true
 }
 

@@ -4,14 +4,63 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { WorkspaceProvider } from "../context/WorkspaceContext";
 import { AppRoutes } from "../App";
+import { setStoredAuthToken } from "../lib/api";
 import type {
   ArtifactBundle,
+  AuthMe,
+  AuthSession,
   CatalogueResponse,
   HealthStatus,
+  ImportJob,
   ProjectDetail,
   ProjectSummary,
   RecommendationSet,
+  UploadCapabilities,
 } from "../types/domain";
+
+vi.mock("@vercel/blob/client", () => ({
+  upload: vi.fn(async (pathname: string) => ({
+    url: `https://TestStore123.private.blob.vercel-storage.com/${pathname}`,
+    downloadUrl: `https://TestStore123.private.blob.vercel-storage.com/${pathname}`,
+    pathname,
+    contentType: "application/zip",
+    contentDisposition: 'attachment; filename="app.zip"',
+  })),
+}));
+
+const MOCK_AUTH_USER = {
+  userId: "usr_test_001",
+  email: "architect@example.com",
+  name: "Test Architect",
+  isDemo: false,
+};
+
+const MOCK_AUTH_SESSION: AuthSession = {
+  accessToken: "mcde_ses_mock_token_12345",
+  tokenType: "Bearer",
+  expiresAt: "2026-12-14T00:00:00Z",
+  sessionKind: "user",
+  user: MOCK_AUTH_USER,
+};
+
+const MOCK_AUTH_ME: AuthMe = {
+  ...MOCK_AUTH_USER,
+  sessionKind: "user",
+  expiresAt: "2026-12-14T00:00:00Z",
+};
+
+const MOCK_UPLOAD_CAPS: UploadCapabilities = {
+  isServerless: false,
+  vercelPayloadCapMB: 4.5,
+  maxDirectZipMB: 50,
+  maxSynopsisTargetMB: 50,
+  maxExpandedMB: 200,
+  maxFiles: 5000,
+  maxInspectedFileBytes: 1048576,
+  directBlobUploadEnabled: false,
+  blobAccessMode: "private",
+  message: "Local development accepts ZIP uploads up to 50 MB directly; Blob storage is optional.",
+};
 
 const MOCK_HEALTH: HealthStatus = {
   status: "ok",
@@ -314,7 +363,58 @@ const MOCK_CATALOGUE: CatalogueResponse = {
   ],
 };
 
-function setupFetchMock(overrides?: { confirmed?: boolean; onRecalculate?: () => void; onDelete?: () => void }) {
+const MOCK_IMPORT_JOB: ImportJob = {
+  jobId: "job_zip_1",
+  projectId: "demo-project-001",
+  status: "completed",
+  source: {
+    sourceId: "src_1",
+    projectId: "demo-project-001",
+    kind: "zip",
+    repoRef: "sample-app.zip",
+    archiveHash: "deadbeef12345678",
+    byteSize: 128,
+    fileCount: 2,
+    status: "inspected",
+    inventory: [
+      { path: "package.json", sizeBytes: 64, status: "inspected", reason: "Manifest dependency scan" },
+    ],
+    safetyChecks: [{ check: "path_traversal", passed: true, detail: "No unsafe paths detected." }],
+    createdAt: "2026-12-06T00:00:00Z",
+  },
+  analysisRun: {
+    runId: "run_1",
+    projectId: "demo-project-001",
+    sourceId: "src_1",
+    analyzerVersion: "static-ast-v1",
+    status: "completed",
+    notice: "Static analysis hint — confirm before use.",
+    summary: { fileCount: 2 },
+    findings: [],
+    createdAt: "2026-12-06T00:00:00Z",
+  },
+};
+
+function setupFetchMock(overrides?: {
+  authenticated?: boolean;
+  confirmed?: boolean;
+  uploadCaps?: UploadCapabilities;
+  zipShouldFailOnce?: boolean;
+  expiredOnRecommendations?: boolean;
+  onRecalculate?: () => void;
+  onDelete?: () => void;
+  onLogout?: () => void;
+  onLogin?: () => void;
+  onRegister?: () => void;
+  onDemoStart?: () => void;
+}) {
+  const authenticated = overrides?.authenticated ?? true;
+  if (authenticated) {
+    setStoredAuthToken(MOCK_AUTH_SESSION.accessToken);
+  } else {
+    setStoredAuthToken(null);
+  }
+
   const confirmed = overrides?.confirmed ?? true;
   const projectDetail: ProjectDetail = {
     ...MOCK_PROJECT_DETAIL,
@@ -322,6 +422,7 @@ function setupFetchMock(overrides?: { confirmed?: boolean; onRecalculate?: () =>
     profiles: [{ ...MOCK_PROJECT_DETAIL.profiles[0], isConfirmed: confirmed }],
   };
   const summary: ProjectSummary = { ...projectDetail };
+  let zipAttempts = 0;
 
   vi.stubGlobal(
     "fetch",
@@ -336,6 +437,35 @@ function setupFetchMock(overrides?: { confirmed?: boolean; onRecalculate?: () =>
         });
 
       if (url.endsWith("/health")) return jsonResp(MOCK_HEALTH);
+      if (url.endsWith("/v1/uploads/capabilities")) {
+        return jsonResp(overrides?.uploadCaps || MOCK_UPLOAD_CAPS);
+      }
+      if (url.endsWith("/v1/auth/me")) {
+        return jsonResp(MOCK_AUTH_ME);
+      }
+      if (url.endsWith("/v1/auth/login") && method === "POST") {
+        overrides?.onLogin?.();
+        return jsonResp(MOCK_AUTH_SESSION);
+      }
+      if (url.endsWith("/v1/auth/register") && method === "POST") {
+        overrides?.onRegister?.();
+        return jsonResp(MOCK_AUTH_SESSION, 201);
+      }
+      if (url.endsWith("/v1/auth/demo") && method === "POST") {
+        overrides?.onDemoStart?.();
+        return jsonResp({
+          ...MOCK_AUTH_SESSION,
+          sessionKind: "demo",
+          user: { ...MOCK_AUTH_USER, userId: "usr_demo_iso1", isDemo: true, name: "Demo Visitor" },
+        }, 201);
+      }
+      if (url.endsWith("/v1/auth/logout") && method === "POST") {
+        overrides?.onLogout?.();
+        return new Response(null, { status: 204 });
+      }
+      if (url.endsWith("/v1/demo/load") && method === "POST") {
+        return jsonResp(projectDetail, 201);
+      }
       if (url.endsWith("/v1/projects") && method === "GET") return jsonResp([summary]);
       if (url.endsWith("/v1/projects/demo-project-001") && method === "GET")
         return jsonResp(projectDetail);
@@ -343,7 +473,29 @@ function setupFetchMock(overrides?: { confirmed?: boolean; onRecalculate?: () =>
         overrides?.onDelete?.();
         return new Response(null, { status: 204 });
       }
+      if (url.endsWith("/v1/projects/demo-project-001/imports/zip") && method === "POST") {
+        zipAttempts += 1;
+        if (overrides?.zipShouldFailOnce && zipAttempts === 1) {
+          return jsonResp({ error: { code: "UPLOAD_TRANSIENT", message: "Temporary upload interruption." } }, 502);
+        }
+        return jsonResp(MOCK_IMPORT_JOB);
+      }
+      if (url.endsWith("/v1/projects/demo-project-001/uploads/blob-init") && method === "POST") {
+        return jsonResp({
+          uploadId: "upl_test_1",
+          pathname: "mcde-uploads/usr_test_001/demo-project-001/upl_test_1/large.zip",
+          blobAccessMode: "private",
+          maxArchiveBytes: 52428800,
+          expiresAt: "2026-12-14T00:00:00Z",
+        });
+      }
+      if (url.endsWith("/v1/projects/demo-project-001/uploads/blob-ingest") && method === "POST") {
+        return jsonResp(MOCK_IMPORT_JOB);
+      }
       if (url.endsWith("/v1/projects/demo-project-001/recommendations") && method === "POST") {
+        if (overrides?.expiredOnRecommendations) {
+          return jsonResp({ error: { code: "SESSION_EXPIRED", message: "Session expired." } }, 401);
+        }
         overrides?.onRecalculate?.();
         return jsonResp(MOCK_REC);
       }
@@ -355,6 +507,9 @@ function setupFetchMock(overrides?: { confirmed?: boolean; onRecalculate?: () =>
       }
       if (url.includes("/v1/architectures/") && url.endsWith("/terraform")) {
         return jsonResp(MOCK_ARTIFACT, 201);
+      }
+      if (url.includes("/v1/artifacts/") && url.endsWith("/download")) {
+        return new Response(new Blob(["PK\x05\x06"], { type: "application/zip" }), { status: 200 });
       }
       if (url.includes("/v1/catalogue")) return jsonResp(MOCK_CATALOGUE);
       return jsonResp({}, 404);
@@ -375,6 +530,7 @@ function renderAt(initialRoute: string) {
 describe("Multi-Cloud Decision Engine UI", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    setStoredAuthToken(null);
   });
 
   it("renders Overview page with exact approved title and primary demo CTA", async () => {
@@ -475,5 +631,120 @@ describe("Multi-Cloud Decision Engine UI", () => {
     renderAt("/about");
     expect(await screen.findByText(/traditional narrative review of 25 peer-reviewed/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Dr\. Vipin Kumar Jaiswal/i).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("gates protected workspace routes when unauthenticated and supports registration & isolated demo sign-in", async () => {
+    const onRegister = vi.fn();
+    setupFetchMock({ authenticated: false, onRegister });
+    const user = userEvent.setup();
+    renderAt("/projects");
+
+    expect(await screen.findByText(/Sign In to Decision Engine/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Start Isolated Demo Session/i })).toBeInTheDocument();
+
+    const registerTab = screen.getByRole("tab", { name: /Create Account/i });
+    await user.click(registerTab);
+
+    await user.type(screen.getByLabelText(/Full Name/i), "Pratham Gupta");
+    await user.type(screen.getByLabelText(/Email Address/i), "pratham@example.com");
+    await user.type(screen.getByLabelText(/^Password$/i), "SecurePass123");
+    await user.click(screen.getByRole("button", { name: /^Create Account$/i }));
+
+    await waitFor(() => expect(onRegister).toHaveBeenCalledTimes(1));
+    expect(
+      await screen.findByRole("heading", { name: /Sample REST API Platform/i })
+    ).toBeInTheDocument();
+  });
+
+  it("starts an isolated demo session cleanly from the Overview CTA", async () => {
+    const onDemoStart = vi.fn();
+    setupFetchMock({ authenticated: false, onDemoStart });
+    const user = userEvent.setup();
+    renderAt("/");
+
+    const demoBtn = await screen.findByRole("button", { name: /Load Demo Project/i });
+    await user.click(demoBtn);
+    await waitFor(() => expect(onDemoStart).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(/Review Static Findings/i)).toBeInTheDocument();
+  });
+
+  it("supports sign-out and clears expired sessions automatically on 401", async () => {
+    const onLogout = vi.fn();
+    setupFetchMock({ onLogout });
+    const user = userEvent.setup();
+    renderAt("/projects");
+
+    const userMenu = await screen.findByRole("button", { name: /Test Architect/i });
+    await user.click(userMenu);
+    const signOutBtn = screen.getByRole("button", { name: /Sign Out/i });
+    await user.click(signOutBtn);
+    await waitFor(() => expect(onLogout).toHaveBeenCalledTimes(1));
+
+    // Re-test 401 expired session reset
+    setupFetchMock({ expiredOnRecommendations: true });
+    renderAt("/projects/demo-project-001/results");
+    const recalcBtn = await screen.findByRole("button", { name: /Recalculate/i });
+    await user.click(recalcBtn);
+    await waitFor(() => {
+      expect(screen.getByText(/Sign In to Decision Engine/i)).toBeInTheDocument();
+    });
+  });
+
+  it("supports ZIP upload retry on failure and direct-to-Blob flow when enabled", async () => {
+    setupFetchMock({
+      zipShouldFailOnce: true,
+      uploadCaps: {
+        ...MOCK_UPLOAD_CAPS,
+        isServerless: true,
+        maxDirectZipMB: 4.0,
+        directBlobUploadEnabled: false,
+      },
+    });
+    const user = userEvent.setup();
+    renderAt("/projects/demo-project-001/intake");
+
+    const zipTab = await screen.findByRole("tab", { name: /ZIP Upload/i });
+    await user.click(zipTab);
+
+    expect(await screen.findByText(/BLOB_READ_WRITE_TOKEN/i)).toBeInTheDocument();
+
+    const fileInput = document.getElementById("zip-file-input") as HTMLInputElement;
+    const smallZip = new File(["PK\x03\x04content"], "repo.zip", { type: "application/zip" });
+    await user.upload(fileInput, smallZip);
+    await user.click(screen.getByRole("button", { name: /Validate & Inspect ZIP/i }));
+
+    // First attempt fails -> Retry alert appears; second succeeds
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Temporary upload interruption/i);
+    await user.click(screen.getByRole("button", { name: /Retry Upload/i }));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
+
+  it("routes oversized ZIP archives through Vercel Blob direct upload when configured", async () => {
+    setupFetchMock({
+      uploadCaps: {
+        ...MOCK_UPLOAD_CAPS,
+        isServerless: true,
+        maxDirectZipMB: 0.00001, // Force Blob path for tiny synthetic File in jsdom
+        maxSynopsisTargetMB: 50,
+        directBlobUploadEnabled: true,
+        blobAccessMode: "private",
+      },
+    });
+    const user = userEvent.setup();
+    renderAt("/projects/demo-project-001/intake");
+
+    await user.click(await screen.findByRole("tab", { name: /ZIP Upload/i }));
+    expect(screen.getByText(/Larger archives up to 50 MB route automatically/i)).toBeInTheDocument();
+
+    const fileInput = document.getElementById("zip-file-input") as HTMLInputElement;
+    const largeZip = new File(["PK\x03\x04large-mock-archive-bytes"], "large-repo.zip", {
+      type: "application/zip",
+    });
+    await user.upload(fileInput, largeZip);
+    await user.click(screen.getByRole("button", { name: /Validate & Inspect ZIP/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/ZIP archive inspected safely/i)).toBeInTheDocument();
+    });
   });
 });

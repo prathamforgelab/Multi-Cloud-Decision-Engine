@@ -45,13 +45,49 @@ export interface HealthStatus {
 
 export interface UploadCapabilities {
   isServerless: boolean;
+  vercelPayloadCapMB?: number;
   maxDirectZipMB: number;
   maxSynopsisTargetMB: number;
   maxExpandedMB: number;
   maxFiles: number;
   maxInspectedFileBytes: number;
   directBlobUploadEnabled: boolean;
+  blobAccessMode?: "private" | "public";
   message: string;
+}
+
+export interface AuthUser {
+  userId: string;
+  email: string;
+  name: string;
+  isDemo: boolean;
+}
+
+export interface AuthSession {
+  accessToken: string;
+  tokenType: "Bearer";
+  expiresAt: string;
+  sessionKind: "user" | "demo";
+  user: AuthUser;
+}
+
+export interface AuthMe extends AuthUser {
+  sessionKind: "user" | "demo";
+  expiresAt: string;
+}
+
+export interface BlobUploadInit {
+  uploadId: string;
+  pathname: string;
+  blobAccessMode: "private" | "public";
+  maxArchiveBytes: number;
+  expiresAt: string;
+}
+
+export interface UploadProgressInfo {
+  loaded: number;
+  total: number;
+  percentage: number;
 }
 
 export interface FileInventoryEntry {

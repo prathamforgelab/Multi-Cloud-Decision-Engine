@@ -1,7 +1,15 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { api, ApiError } from "../lib/api";
+import {
+  api,
+  ApiError,
+  getStoredAuthToken,
+  setStoredAuthToken,
+  setUnauthorizedListener,
+} from "../lib/api";
 import type {
   ArtifactBundle,
+  AuthSession,
+  AuthUser,
   HealthStatus,
   ProjectDetail,
   ProjectSummary,
@@ -17,6 +25,11 @@ export interface ToastMessage {
 
 interface WorkspaceContextValue {
   health: HealthStatus | null;
+  authUser: AuthUser | null;
+  sessionKind: "user" | "demo" | null;
+  authExpiresAt: string | null;
+  authChecked: boolean;
+  isAuthenticated: boolean;
   projects: ProjectSummary[];
   activeProject: ProjectDetail | null;
   latestRecommendation: RecommendationSet | null;
@@ -33,6 +46,10 @@ interface WorkspaceContextValue {
   setLatestArtifact: (art: ArtifactBundle | null) => void;
   pushToast: (toast: Omit<ToastMessage, "id">) => void;
   dismissToast: (id: string) => void;
+  login: (email: string, password: string) => Promise<boolean>;
+  register: (name: string, email: string, password: string) => Promise<boolean>;
+  startDemoSession: () => Promise<AuthSession | null>;
+  logout: () => Promise<void>;
   refreshHealthAndProjects: () => Promise<void>;
   selectProject: (projectId: string) => Promise<ProjectDetail | null>;
   loadDemoProject: () => Promise<ProjectDetail | null>;
@@ -43,6 +60,11 @@ const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
 export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [health, setHealth] = useState<HealthStatus | null>(null);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [sessionKind, setSessionKind] = useState<"user" | "demo" | null>(null);
+  const [authExpiresAt, setAuthExpiresAt] = useState<string | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [activeProject, setActiveProject] = useState<ProjectDetail | null>(null);
   const [latestRecommendation, setLatestRecommendation] = useState<RecommendationSet | null>(null);
@@ -64,6 +86,31 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
+
+  const clearWorkspaceState = useCallback(() => {
+    setAuthUser(null);
+    setSessionKind(null);
+    setAuthExpiresAt(null);
+    setProjects([]);
+    setActiveProject(null);
+    setLatestRecommendation(null);
+    setSelectedArchitectureId(null);
+    setSelectedNodeId(null);
+    setSelectedEdgeId(null);
+    setLatestArtifact(null);
+  }, []);
+
+  useEffect(() => {
+    setUnauthorizedListener(() => {
+      clearWorkspaceState();
+      pushToast({
+        tone: "warning",
+        title: "Session expired or signed out",
+        detail: "Sign in or start an isolated demo session to continue.",
+      });
+    });
+    return () => setUnauthorizedListener(null);
+  }, [clearWorkspaceState, pushToast]);
 
   const selectProject = useCallback(
     async (projectId: string): Promise<ProjectDetail | null> => {
@@ -92,29 +139,171 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     [pushToast]
   );
 
-  const refreshHealthAndProjects = useCallback(async () => {
-    try {
-      const [h, list] = await Promise.all([api.getHealth(), api.listProjects()]);
-      setHealth(h);
+  const applyAuthenticatedSession = useCallback(
+    async (session: AuthSession) => {
+      setStoredAuthToken(session.accessToken);
+      setAuthUser(session.user);
+      setSessionKind(session.sessionKind);
+      setAuthExpiresAt(session.expiresAt);
+      setActiveProject(null);
+      setLatestRecommendation(null);
+      setLatestArtifact(null);
+      setSelectedArchitectureId(null);
+      const list = await api.listProjects();
       setProjects(list);
-      if (list.length > 0 && !activeProject) {
+      if (list.length > 0) {
         await selectProject(list[0].projectId);
       }
+    },
+    [selectProject]
+  );
+
+  const refreshHealthAndProjects = useCallback(async () => {
+    try {
+      const h = await api.getHealth();
+      setHealth(h);
     } catch (err) {
       if (err instanceof ApiError) {
         pushToast({ tone: "warning", title: "Backend status", detail: err.message });
       }
     }
-  }, [activeProject, pushToast, selectProject]);
+
+    const token = getStoredAuthToken();
+    if (!token) {
+      setAuthChecked(true);
+      return;
+    }
+
+    try {
+      const me = await api.getMe();
+      setAuthUser({
+        userId: me.userId,
+        email: me.email,
+        name: me.name,
+        isDemo: me.isDemo,
+      });
+      setSessionKind(me.sessionKind);
+      setAuthExpiresAt(me.expiresAt);
+      const list = await api.listProjects();
+      setProjects(list);
+      if (list.length > 0 && !activeProject) {
+        await selectProject(list[0].projectId);
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setStoredAuthToken(null);
+        clearWorkspaceState();
+      }
+    } finally {
+      setAuthChecked(true);
+    }
+  }, [activeProject, clearWorkspaceState, pushToast, selectProject]);
 
   useEffect(() => {
     void refreshHealthAndProjects();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const login = useCallback(
+    async (email: string, password: string): Promise<boolean> => {
+      setBusyAction("auth_login");
+      try {
+        const session = await api.login({ email, password });
+        await applyAuthenticatedSession(session);
+        pushToast({
+          tone: "success",
+          title: `Signed in as ${session.user.name}`,
+          detail: "Your workspace projects are isolated to your account.",
+        });
+        return true;
+      } catch (err) {
+        const message = err instanceof ApiError ? err.message : "Sign-in failed.";
+        pushToast({ tone: "error", title: "Sign-in failed", detail: message });
+        return false;
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [applyAuthenticatedSession, pushToast]
+  );
+
+  const register = useCallback(
+    async (name: string, email: string, password: string): Promise<boolean> => {
+      setBusyAction("auth_register");
+      try {
+        const session = await api.register({ name, email, password });
+        await applyAuthenticatedSession(session);
+        pushToast({
+          tone: "success",
+          title: "Account created",
+          detail: `Signed in as ${session.user.name}.`,
+        });
+        return true;
+      } catch (err) {
+        const message = err instanceof ApiError ? err.message : "Registration failed.";
+        pushToast({ tone: "error", title: "Registration failed", detail: message });
+        return false;
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [applyAuthenticatedSession, pushToast]
+  );
+
+  const startDemoSession = useCallback(async (): Promise<AuthSession | null> => {
+    setBusyAction("auth_demo");
+    try {
+      const session = await api.startDemoSession();
+      setStoredAuthToken(session.accessToken);
+      setAuthUser(session.user);
+      setSessionKind(session.sessionKind);
+      setAuthExpiresAt(session.expiresAt);
+      setProjects([]);
+      setActiveProject(null);
+      setLatestRecommendation(null);
+      setLatestArtifact(null);
+      setSelectedArchitectureId(null);
+      return session;
+    } catch (err) {
+      const message = err instanceof ApiError ? err.message : "Could not initialize isolated demo session.";
+      pushToast({ tone: "error", title: "Demo session error", detail: message });
+      return null;
+    } finally {
+      setBusyAction(null);
+    }
+  }, [pushToast]);
+
+  const logout = useCallback(async () => {
+    setBusyAction("auth_logout");
+    try {
+      if (getStoredAuthToken()) {
+        await api.logout();
+      }
+    } catch {
+      // Clear local session state even if token already expired server-side
+    } finally {
+      setStoredAuthToken(null);
+      clearWorkspaceState();
+      setBusyAction(null);
+      pushToast({
+        tone: "info",
+        title: "Signed out",
+        detail: "Active session token revoked and local workspace cleared.",
+      });
+    }
+  }, [clearWorkspaceState, pushToast]);
+
   const loadDemoProject = useCallback(async (): Promise<ProjectDetail | null> => {
     setBusyAction("loading_demo");
     try {
+      if (!getStoredAuthToken() || !authUser) {
+        const session = await api.startDemoSession();
+        setStoredAuthToken(session.accessToken);
+        setAuthUser(session.user);
+        setSessionKind(session.sessionKind);
+        setAuthExpiresAt(session.expiresAt);
+      }
+
       const detail = await api.loadDemoProject();
       setActiveProject(detail);
       setLatestRecommendation(null);
@@ -127,7 +316,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       pushToast({
         tone: "success",
         title: "Sample REST API Platform loaded",
-        detail: "Offline synthetic repository inspected safely without code execution.",
+        detail: "Isolated demo session created; synthetic repository inspected safely without execution.",
       });
       return detail;
     } catch (err) {
@@ -137,7 +326,7 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setBusyAction(null);
     }
-  }, [pushToast]);
+  }, [authUser, pushToast]);
 
   const deleteActiveOrTargetProject = useCallback(
     async (projectId: string): Promise<boolean> => {
@@ -176,6 +365,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
     <WorkspaceContext.Provider
       value={{
         health,
+        authUser,
+        sessionKind,
+        authExpiresAt,
+        authChecked,
+        isAuthenticated: Boolean(authUser),
         projects,
         activeProject,
         latestRecommendation,
@@ -192,6 +386,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
         setLatestArtifact,
         pushToast,
         dismissToast,
+        login,
+        register,
+        startDemoSession,
+        logout,
         refreshHealthAndProjects,
         selectProject,
         loadDemoProject,

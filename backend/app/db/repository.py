@@ -47,7 +47,8 @@ from app.schemas.domain import (
     ValidationReportResponse,
 )
 from app.services.analyzer import ANALYZER_VERSION, analyze_files
-from app.services.engine import DIMENSION_LABELS
+from app.services.engine import DIMENSION_LABELS, DIMENSION_ORDER
+from app.services.graph import EDGE_ORDER, ROLE_ORDER
 from app.services.requirements import (
     create_profile_version,
     default_demo_weights,
@@ -122,9 +123,11 @@ def serialize_architecture_graph(db: Session, arch: Architecture) -> Architectur
     nodes = list(
         db.scalars(select(ArchNode).where(ArchNode.architecture_id == arch.architecture_id)).all()
     )
+    nodes.sort(key=lambda n: (ROLE_ORDER.get(n.role, 99), n.stable_id))
     edges = list(
         db.scalars(select(ArchEdge).where(ArchEdge.architecture_id == arch.architecture_id)).all()
     )
+    edges.sort(key=lambda e: (EDGE_ORDER.get(e.stable_id, 99), e.stable_id))
     return ArchitectureGraphResponse(
         architectureId=arch.architecture_id,
         architectureName=arch.name,
@@ -167,6 +170,7 @@ def serialize_architecture(db: Session, arch: Architecture, include_graph: bool 
             select(ScoreDimension).where(ScoreDimension.architecture_id == arch.architecture_id)
         ).all()
     )
+    dims.sort(key=lambda d: (DIMENSION_ORDER.get(d.dimension, 99), d.dimension))
     total_raw_weight = sum(d.weight for d in dims) or 100.0
     dim_dtos = [
         ScoreDimensionResponse(
@@ -187,6 +191,8 @@ def serialize_architecture(db: Session, arch: Architecture, include_graph: bool 
             select(Explanation).where(Explanation.architecture_id == arch.architecture_id)
         ).all()
     )
+    kind_order = {"ranking": 0, "sensitivity": 1, "tradeoff": 2, "exclusion": 3}
+    exps.sort(key=lambda e: (kind_order.get(e.kind, 99), e.reason_code))
     graph = serialize_architecture_graph(db, arch) if (include_graph and arch.feasible) else None
     return ArchitectureCandidateResponse(
         architectureId=arch.architecture_id,
@@ -300,6 +306,7 @@ def record_source_and_analysis(
 def create_project_record(
     db: Session,
     settings: Settings,
+    user_id: str,
     name: str,
     description: str,
     input_type: str,
@@ -309,7 +316,7 @@ def create_project_record(
     retention = datetime.now(timezone.utc) + timedelta(hours=settings.default_retention_hours)
     project = Project(
         project_id=pid,
-        user_id="usr_demo_001",
+        user_id=user_id,
         name=name,
         description=description,
         input_type=input_type,
@@ -376,17 +383,23 @@ def seed_sample_for_project(db: Session, project: Project) -> tuple[Source, Anal
     )
 
 
-def load_or_reset_demo_project(db: Session, settings: Settings) -> ProjectDetailResponse:
-    """Create or reset the canonical seeded demo project for one-click offline demonstration."""
-    demo_id = DEMO_PROJECT_SEED["project"]["id"]
+def load_or_reset_demo_project(
+    db: Session, settings: Settings, user_id: str
+) -> ProjectDetailResponse:
+    """Create or reset a user-isolated seeded demo project (never shared globally)."""
+    user_suffix = user_id.replace("usr_", "").replace("demo_", "")[-12:]
+    demo_id = f"demo-{user_suffix}"
     existing = db.get(Project, demo_id)
-    if existing is not None:
+    if existing is not None and existing.user_id == user_id:
         db.delete(existing)
         db.flush()
+    elif existing is not None:
+        demo_id = f"demo-{uuid.uuid4().hex[:12]}"
 
     project = create_project_record(
         db=db,
         settings=settings,
+        user_id=user_id,
         name=DEMO_PROJECT_SEED["project"]["name"],
         description=DEMO_PROJECT_SEED["project"]["description"],
         input_type="sample",

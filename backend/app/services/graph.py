@@ -11,6 +11,15 @@ from app.schemas.domain import (
     ProviderCode,
 )
 
+ROLE_ORDER: dict[str, int] = {
+    "networking-ingress": 0,
+    "compute": 1,
+    "relational-database": 2,
+    "object-storage": 3,
+    "identity-access": 4,
+    "observability": 5,
+}
+
 # Stable node IDs independent of provider or display label so 2D React Flow and 3D Three.js
 # synchronize selection cleanly.
 ROLE_NODE_LAYOUT: dict[CapabilityRole, dict[str, Any]] = {
@@ -105,6 +114,15 @@ EDGE_TOPOLOGY: tuple[dict[str, str], ...] = (
         "dataClass": "operational telemetry",
     },
 )
+
+
+EDGE_ORDER: dict[str, int] = {
+    "edge_ingress_api": 0,
+    "edge_api_db": 1,
+    "edge_api_storage": 2,
+    "edge_api_identity": 3,
+    "edge_api_observability": 4,
+}
 
 
 def build_architecture_graph(

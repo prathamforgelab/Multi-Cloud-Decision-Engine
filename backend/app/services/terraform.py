@@ -128,15 +128,15 @@ resource "aws_secretsmanager_secret" "db_connection" {
 }
 
 resource "aws_db_instance" "postgres" {
-  identifier              = "${var.project_slug}-postgres"
-  engine                  = "postgres"
-  engine_version          = "16.4"
-  instance_class          = "db.t4g.small"
-  allocated_storage       = var.db_allocated_storage_gb
-  storage_encrypted       = true
-  publicly_accessible     = false
-  skip_final_snapshot     = true
-  username                = "app_admin"
+  identifier                  = "${var.project_slug}-postgres"
+  engine                      = "postgres"
+  engine_version              = "16.4"
+  instance_class              = "db.t4g.small"
+  allocated_storage           = var.db_allocated_storage_gb
+  storage_encrypted           = true
+  publicly_accessible         = false
+  skip_final_snapshot         = true
+  username                    = "app_admin"
   manage_master_user_password = true
 }
 
@@ -636,14 +636,15 @@ def _run_validation_checks(pattern_id: str, files: dict[str, str], supported: bo
                 for fname, content in files.items():
                     if fname.endswith(".tf"):
                         (Path(tmpdir) / fname).write_text(content, encoding="utf-8")
-                ver_proc = subprocess.run(
+                # Fixed literal args executed directly without shell interpolation.
+                ver_proc = subprocess.run(  # noqa: S603
                     [cli_bin, "version"],
                     cwd=tmpdir,
                     capture_output=True,
                     text=True,
                     timeout=5,
                 )
-                fmt_proc = subprocess.run(
+                fmt_proc = subprocess.run(  # noqa: S603
                     [cli_bin, "fmt", "-check"],
                     cwd=tmpdir,
                     capture_output=True,
@@ -717,7 +718,7 @@ def generate_terraform_artifact(
     nodes = list(
         db.scalars(select(ArchNode).where(ArchNode.architecture_id == architecture.architecture_id)).all()
     )
-    regions = [n.region for n in nodes if n.region in ALLOWED_REGIONS]
+    regions = [n.region for n in nodes]
     _validate_inputs(project_slug, regions)
 
     pattern_id = architecture.pattern_id or "unsupported-pattern"

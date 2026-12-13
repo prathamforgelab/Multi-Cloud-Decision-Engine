@@ -9,15 +9,20 @@
 
 ## Architecture Overview
 
-- **Frontend (`frontend/`):** React + TypeScript + Vite + Tailwind CSS + React Router + React Flow (`@xyflow/react`) for 2D architecture editing + Three.js for synchronized 3D topology visualization + Recharts for comparison charts.
-- **Backend (`backend/`):** Python FastAPI + Pydantic v2 + SQLAlchemy 2.0 (`pg8000` for PostgreSQL in production/Vercel, local SQLite only for local development).
+- **Frontend (`frontend/`):** React 18 + TypeScript + Vite + Tailwind CSS + React Router + React Flow (`@xyflow/react`) for 2D architecture editing + Three.js for synchronized 3D topology visualization + Recharts for comparison charts + `@vercel/blob/client` for large serverless ZIP uploads.
+- **Backend (`backend/`):** Python 3.12+ / FastAPI + Pydantic v2 + SQLAlchemy 2.0 (`pg8000` for PostgreSQL in production/Vercel, local SQLite only for local development).
+- **Documentation Map:**
+  - Architecture & Module Boundaries: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+  - API & Security Reference: [docs/API_AND_SECURITY.md](docs/API_AND_SECURITY.md)
+  - PostgreSQL DDL Reference: [docs/DATABASE_SCHEMA.sql](docs/DATABASE_SCHEMA.sql)
+  - Proposed Evaluation Protocol: [docs/EVALUATION_PLAN.md](docs/EVALUATION_PLAN.md)
 - **Core Pipeline:**
-  1. **Import Gateway:** Sample repository fixture, bounded read-only GitHub inspection, safe in-memory ZIP archive validator (path traversal rejection, symlink/special-file skipping, no nested archive expansion, 50 MB local / 4.5 MB Vercel direct cap), or manual workload intake.
-  2. **Static Analyzer:** Rule-based manifest/source detector (`static-rules-demo-1.0`) with automatic credential/key/token redaction (`[REDACTED_SECRET]`) and explicit user confirmation controls.
-  3. **Requirement Manager:** Versioned `RequirementProfile` records tracking provenance (`inferred`, `user-entered`, `demo-fixture`) and enforcing an explicit confirmation gate prior to candidate ranking.
-  4. **Decision Engine & Estimator:** Generates single-cloud and pairwise hybrid candidates (hard cap 2 providers), applies hard feasibility predicates before weighted scoring (unknown values never silently pass mandatory checks), models synthetic INR cost fixtures (including hybrid cross-provider egress and flagging missing meters as `unknown`), and enforces a configurable hybrid lead margin threshold.
-  5. **Shared Graph Serializer:** Outputs one provider-neutral graph (`nodes` with stable semantic IDs and `edges` with `crossesProviderBoundary`) consumed by 2D, 3D, and the keyboard-accessible Node/Edge table.
-  6. **Terraform Lab:** Renders allowlisted templates (`single-aws-web-api`, `single-azure-web-api`, `single-gcp-web-api`, `hybrid-aws-gcp-web-api`) from regex/allowlist-validated inputs, runs static safety checks (plus optional isolated `terraform fmt -check` only when the binary exists), and exports a review-only ZIP bundle.
+  1. **Authentication & Ownership Isolation:** PBKDF2-HMAC-SHA256 user accounts (`POST /v1/auth/register`, `POST /v1/auth/login`), expiring/revocable CSPRNG bearer sessions, sliding-window rate limiting, fail-closed production CORS, and isolated guest demo workspaces (`POST /v1/auth/demo` + `POST /v1/demo/load`). All workspace APIs enforce strict per-user ownership (`403 FORBIDDEN`).
+  2. **Import Gateway & Vercel Blob Support:** Sample repository fixture, bounded read-only GitHub inspection, safe ZIP inspection (`50` MB direct locally; `4.0` MiB direct serverless headroom under Vercel's `4.5` MB limit plus short-lived server-signed Vercel Blob direct uploads up to `50` MB with SSRF URL pinning and `finally:` Blob deletion).
+  3. **Static Analyzer:** Rule-based manifest/source detector (`static-rules-demo-1.0`) with automatic credential/key/token redaction (`[REDACTED_*]`) and explicit user confirmation controls.
+  4. **Requirement Manager:** Immutable sequential `RequirementProfile` versions tracking provenance (`inferred`, `user-entered`, `demo-fixture`) and enforcing an explicit confirmation gate prior to ranking.
+  5. **Decision Engine & Estimator:** Generates single-cloud and pairwise hybrid candidates (hard cap 2 providers); validates hard budgets (rejecting incomplete cost estimates), explicit encryption at rest/in transit & custom security controls, component vs serial composite architecture availability, and per-service region residency; produces normalized reproducible dimension scores (`totalScore == sum(weightedContribution)`) and consistent hybrid-margin explanations.
+  6. **Shared Graph Serializer & Terraform Lab:** Produces one deterministic provider-neutral graph (`2D`, `3D`, and keyboard-accessible index), renders allowlisted Terraform templates (`single-aws-web-api`, `single-azure-web-api`, `single-gcp-web-api`, `hybrid-aws-gcp-web-api`) with static checks (+ optional isolated `terraform fmt -check`), and downloads review-only ZIP bundles via authenticated fetch requests.
 
 ---
 
@@ -37,7 +42,7 @@
 2. **Frontend setup and start (new terminal):**
    ```bash
    cd frontend
-   npm install
+   npm ci
    cp .env.example .env
    npm run dev
    ```
@@ -62,7 +67,7 @@
 2. **Frontend setup and start (new PowerShell window):**
    ```powershell
    cd frontend
-   npm install
+   npm ci
    copy .env.example .env
    npm run dev
    ```
@@ -73,38 +78,43 @@
 
 ---
 
-## Environment Variables
+## Environment Variables & Storage Configuration
 
 ### Backend (`backend/.env`)
-- `DATABASE_URL` — Local dev defaults to `sqlite:///./data/demo.db`. In Vercel/production, **must** be set to an external pooled PostgreSQL URL (e.g., Neon or Supabase via Vercel Marketplace).
-- `CORS_ORIGINS` — Comma-separated origin allowlist (local default: `http://localhost:5173,http://127.0.0.1:5173`; set only your exact deployed frontend origin in production).
-- `APP_ENV` — `development` | `preview` | `production`.
+- `APP_ENV` — `development` | `preview` | `production` (production enables fail-closed HTTPS CORS checks).
+- `DATABASE_URL` — Local dev defaults to `sqlite:///./data/demo.db`. In Vercel/production, **must** be set to an external pooled PostgreSQL URL (e.g., Neon or Supabase). Database schema & additive Phase 1 auth/upload columns initialize idempotently on first request (`app/db/migrations.py`).
+- `CORS_ORIGINS` — Comma-separated origin allowlist (`http://localhost:5173,http://127.0.0.1:5173` locally; explicit `https://` frontend origin(s) required in production — wildcards are rejected).
+- `SESSION_TTL_HOURS` / `DEMO_SESSION_TTL_HOURS` — Bearer session lifetimes (`24` / `12` hours default).
+- `AUTH_RATE_LIMIT_PER_MINUTE` / `DEMO_RATE_LIMIT_PER_MINUTE` / `WRITE_RATE_LIMIT_PER_MINUTE` / `RATE_LIMIT_ENABLED` — Sliding-window rate limit controls.
 - `GITHUB_READONLY_TOKEN` — Optional read-only GitHub PAT for API rate-limit headroom (never expose in `frontend/`).
-- `BLOB_READ_WRITE_TOKEN` — Optional Vercel Blob token if direct browser-to-object-storage upload is enabled for archives exceeding Vercel's 4.5 MB request body limit.
+- `BLOB_READ_WRITE_TOKEN` / `BLOB_ACCESS_MODE` / `BLOB_TOKEN_TTL_SECONDS` — Optional Vercel Blob read-write token (`private` default store mode, `300s` HMAC client-token TTL) enabling browser direct uploads up to `50` MB on serverless deployments. If unconfigured, the app reports availability truthfully and keeps direct uploads (`<= 4.0 MiB` on Vercel, `<= 50 MB` locally), GitHub imports, and isolated Sample Projects active.
 
 ### Frontend (`frontend/.env`)
-- `VITE_API_BASE_URL` — Backend origin (`http://localhost:8000` locally; `https://<backend-project>.vercel.app` when deployed). Never place secrets in `VITE_*` variables.
+- `VITE_API_BASE_URL` — Backend origin (`http://localhost:8000` locally; `https://<backend-project>.vercel.app` when deployed). Never place secrets, DB URLs, or tokens in `VITE_*` variables.
 - `VITE_APP_ENV` — Optional display label (`DEMO / LOCAL` or `DEMO / VERCEL`).
 
 ---
 
-## Test Commands
+## Verification, Linting & CI Commands
 
-- **Backend unit & integration tests (Pytest):**
+- **Backend lint, tests with coverage, and vulnerability audit:**
   ```bash
   cd backend
-  .venv/bin/pytest -v
+  .venv/bin/ruff check .
+  .venv/bin/python -m pytest -v --cov=app --cov-report=term-missing
+  .venv/bin/pip-audit -r requirements.txt
   ```
-- **Frontend component & workflow tests (Vitest + React Testing Library):**
+- **Frontend type-check, Vitest suite, build, and npm audit:**
   ```bash
   cd frontend
+  npm ci
+  npx tsc -b --noEmit
   npm test
-  ```
-- **Frontend TypeScript check & production build:**
-  ```bash
-  cd frontend
   npm run build
+  npm audit --audit-level=high
   ```
+- **GitHub Actions CI (`.github/workflows/ci.yml`) & Dependabot (`.github/dependabot.yml`):**
+  Runs Python 3.12 Ruff + Pytest + coverage + `pip-audit`, Node 22 `npm ci` + `tsc` + Vitest + production build + `npm audit`, Gitleaks secret scanning (`.gitleaks.toml`), and isolated `terraform fmt -check` + `terraform init -backend=false && terraform validate` (never executing `terraform plan` or `apply`).
 
 ---
 
@@ -115,24 +125,25 @@ Deploy `frontend/` and `backend/` as **two independent Vercel projects** connect
 1. **`multicloud-decision-engine-api` (Backend):**
    - Root Directory: `backend`
    - Entrypoint: `backend/api/index.py` (exports `app` from `app/main.py`)
-   - Python version: `3.12` (pinned in `backend/.python-version`)
-   - Connect a PostgreSQL database (e.g., Neon or Supabase from the Vercel Marketplace) and set `DATABASE_URL`.
-   - Set `CORS_ORIGINS` to your deployed frontend origin (e.g., `https://multicloud-decision-engine-web.vercel.app`).
-   - Verify `GET https://<backend-project>.vercel.app/health` returns HTTP `200`.
+   - Python version: `3.12` (`backend/.python-version`)
+   - Connect external PostgreSQL (Neon or Supabase) via `DATABASE_URL`
+   - Set `APP_ENV=production` and `CORS_ORIGINS=https://<your-frontend-domain>`
+   - Optionally connect a Vercel Blob store (`BLOB_READ_WRITE_TOKEN` + matching `BLOB_ACCESS_MODE=private|public`)
+   - Verify `GET https://<backend-project>.vercel.app/health` returns HTTP `200` and `"connected": true`
 
 2. **`multicloud-decision-engine-web` (Frontend):**
    - Root Directory: `frontend`
    - Framework Preset: `Vite` (`npm run build`, output `dist`)
-   - SPA fallback rewrite configured in `frontend/vercel.json`
-   - Set `VITE_API_BASE_URL` to your deployed backend origin (`https://<backend-project>.vercel.app`).
+   - SPA rewrites and static security headers configured in `frontend/vercel.json`
+   - Set `VITE_API_BASE_URL=https://<backend-project>.vercel.app` and `VITE_APP_ENV=DEMO / VERCEL`
 
 ---
 
-## Demo Limitations & Truthful Disclosures
+## Known Limitations & Truthful Disclosures
 
-- All pricing records are **illustrative demo fixtures** (`INR/month`, effective `2026-01-15`), not live provider billing quotes.
-- Scoring weights (`30/25/15/15/10/5`) are **proposed editable parameters**, not calibrated or literature-derived weights.
-- The curated catalogue models six representative capability roles across AWS, Azure, and GCP and does not claim complete service parity.
-- Where `terraform` CLI is unavailable (including serverless environments), validation explicitly reports `"Static template checks only — Terraform CLI validation not run."`
-- Vercel serverless functions enforce a 4.5 MB direct request-body limit; archives larger than 4.5 MB on Vercel require Vercel Blob direct upload (`BLOB_READ_WRITE_TOKEN`), while the bundled offline Sample Project requires zero credentials.
-- Literature synthesis is framed as a traditional narrative review of 25 peer-reviewed papers (not a PRISMA/systematic review), and evaluation targets remain proposed rather than claimed empirical results.
+- All pricing records are **illustrative demo fixtures** (`INR/month`, effective `2026-01-15`), not live provider billing quotes or empirically validated cost benchmarks.
+- Scoring weights (`30/25/15/15/10/5`) are **proposed editable parameters**, not calibrated or literature-derived empirical weights.
+- The curated catalogue models six representative capability roles across AWS, Azure, and GCP and does not claim full multi-cloud service parity.
+- Where the `terraform` CLI binary is absent (including Vercel serverless runtimes), validation explicitly reports `"Static template checks only — Terraform CLI validation not run."`
+- Vercel Blob direct uploads require live Vercel deployment credentials (`BLOB_READ_WRITE_TOKEN`) for end-to-end CDN round-trip verification; locally, the protocol and cleanup are verified via automated mocked-HTTP integration tests.
+- Literature synthesis is framed as a traditional narrative review of 25 peer-reviewed papers (not a systematic review), and evaluation targets remain proposed rather than claimed empirical measurements.

@@ -5,9 +5,11 @@ import io
 import posixpath
 import re
 import stat
-import zipfile
-from pathlib import PurePosixPath
 from typing import Any, Optional
+from urllib.parse import quote
+import zipfile
+import zlib
+from pathlib import PurePosixPath
 
 import httpx
 
@@ -80,6 +82,7 @@ IGNORED_DIRS = {
 GITHUB_REPO_RE = re.compile(
     r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$"
 )
+GITHUB_BRANCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}$")
 
 
 def _is_allowlisted_text_path(rel_path: str) -> bool:
@@ -96,7 +99,7 @@ def _is_ignored_dir_path(rel_path: str) -> bool:
 
 
 def _is_traversal_or_unsafe_path(raw_name: str) -> bool:
-    if not raw_name or "\x00" in raw_name:
+    if not raw_name or "\x00" in raw_name or any(ord(ch) < 32 for ch in raw_name):
         return True
     normalized_slashes = raw_name.replace("\\", "/")
     if normalized_slashes.startswith("/") or re.match(r"^[A-Za-z]:", normalized_slashes):
@@ -117,35 +120,48 @@ def _is_special_file(info: zipfile.ZipInfo) -> bool:
     return not (stat.S_ISREG(unix_mode) or stat.S_ISDIR(unix_mode))
 
 
-def inspect_zip_bytes(raw_bytes: bytes, settings: Settings) -> dict[str, Any]:
+def inspect_zip_bytes(
+    raw_bytes: bytes,
+    settings: Settings,
+    *,
+    max_compressed_bytes: Optional[int] = None,
+) -> dict[str, Any]:
     """Validate and safely inspect an uploaded ZIP archive in memory without executing code.
 
     Enforces:
-    - Compressed size limit (50 MB local, 4.5 MB Vercel direct request limit)
+    - Compressed size limit (50 MB local / Blob-backed; 4.0 MB direct serverless multipart cap)
     - Max file count (5,000)
-    - Max expanded size (200 MB, verified during decompression to prevent spoofed headers)
-    - Path traversal rejection (absolute paths, drive letters, `..`)
+    - Max expanded size (200 MB, verified during decompression to prevent ZIP bombs / spoofed headers)
+    - Encrypted / corrupt / unsupported archive rejection
+    - Path traversal rejection (absolute paths, drive letters, `..`, control bytes)
     - Symlink and special file ignoring
     - No recursive expansion of nested archives
     - Allowlisted text/manifest inspection capped at 1 MB per file
     """
-    max_compressed = settings.effective_max_direct_zip_bytes
+    max_compressed = (
+        max_compressed_bytes
+        if max_compressed_bytes is not None
+        else settings.effective_max_direct_zip_bytes
+    )
+    limit_mb = max_compressed / (1024 * 1024)
     if len(raw_bytes) == 0:
         raise AppError("EMPTY_ARCHIVE", "Uploaded ZIP file is empty.", status_code=400)
     if len(raw_bytes) > max_compressed:
-        limit_label = f"{settings.effective_max_direct_zip_mb:g} MB"
+        limit_label = f"{limit_mb:g} MB"
         raise AppError(
             "ARCHIVE_TOO_LARGE",
             (
                 f"Uploaded ZIP ({len(raw_bytes) / (1024 * 1024):.2f} MB) exceeds the "
-                f"current direct-upload limit of {limit_label}."
+                f"current upload limit of {limit_label}."
             ),
             status_code=413,
-            details={"maxDirectUploadMB": settings.effective_max_direct_zip_mb},
+            details={"maxDirectUploadMB": round(limit_mb, 2)},
         )
 
     archive_hash = hashlib.sha256(raw_bytes).hexdigest()
     max_expanded_bytes = settings.max_zip_expanded_mb * 1024 * 1024
+    # Reject grossly inflated central-directory uncompressed totals before decompressing entries.
+    max_declared_total_bytes = max_expanded_bytes * 5
 
     try:
         zf = zipfile.ZipFile(io.BytesIO(raw_bytes), mode="r")
@@ -155,6 +171,7 @@ def inspect_zip_bytes(raw_bytes: bytes, settings: Settings) -> dict[str, Any]:
     inventory: list[dict[str, Any]] = []
     inspected_files: dict[str, str] = {}
     total_expanded = 0
+    total_declared_size = 0
     file_entries = 0
     ignored_symlinks = 0
     ignored_nested = 0
@@ -180,6 +197,21 @@ def inspect_zip_bytes(raw_bytes: bytes, settings: Settings) -> dict[str, Any]:
 
             if info.is_dir():
                 continue
+
+            if info.flag_bits & 0x1:
+                raise AppError(
+                    "ENCRYPTED_ARCHIVE_REJECTED",
+                    "Encrypted ZIP entries are not supported for static safety inspection.",
+                    status_code=400,
+                )
+
+            total_declared_size += max(0, info.file_size)
+            if total_declared_size > max_declared_total_bytes:
+                raise AppError(
+                    "ARCHIVE_EXPANDED_TOO_LARGE",
+                    f"Archive declared uncompressed size exceeds safety ceiling ({max_declared_total_bytes // (1024 * 1024)} MB).",
+                    status_code=400,
+                )
 
             file_entries += 1
             if file_entries > settings.max_zip_files:
@@ -250,9 +282,17 @@ def inspect_zip_bytes(raw_bytes: bytes, settings: Settings) -> dict[str, Any]:
                 continue
 
             # Stream bounded bytes rather than extracting to disk, checking actual expanded size.
-            with zf.open(info, "r") as handle:
-                chunk = handle.read(settings.max_inspected_file_bytes + 1)
+            try:
+                with zf.open(info, "r") as handle:
+                    chunk = handle.read(settings.max_inspected_file_bytes + 1)
+            except (RuntimeError, NotImplementedError, zipfile.BadZipFile, zlib.error, EOFError) as exc:
+                raise AppError(
+                    "INVALID_ARCHIVE",
+                    f"Archive entry '{clean_path}' is corrupt, encrypted, or uses unsupported compression.",
+                    status_code=400,
+                ) from exc
 
+            # Detect extreme compression bombs on individual entries
             if len(chunk) > settings.max_inspected_file_bytes:
                 inventory.append(
                     {
@@ -299,7 +339,7 @@ def inspect_zip_bytes(raw_bytes: bytes, settings: Settings) -> dict[str, Any]:
         {
             "check": "archive_size_within_limit",
             "passed": True,
-            "detail": f"Compressed size {len(raw_bytes) / 1024:.1f} KB within {settings.effective_max_direct_zip_mb:g} MB cap.",
+            "detail": f"Compressed size {len(raw_bytes) / 1024:.1f} KB within {limit_mb:g} MB cap.",
         },
         {
             "check": "path_traversal_check",
@@ -342,7 +382,16 @@ def fetch_github_readonly(
             "Provide a valid public HTTPS GitHub repository URL (https://github.com/owner/repo).",
             status_code=400,
         )
+    clean_branch = branch.strip()
+    if not GITHUB_BRANCH_RE.match(clean_branch) or ".." in clean_branch or clean_branch.endswith("/"):
+        raise AppError(
+            "INVALID_GITHUB_BRANCH",
+            "Branch name contains invalid characters.",
+            status_code=400,
+        )
+
     owner, repo = match.group(1), match.group(2)
+    encoded_branch = quote(clean_branch, safe="/")
     headers = {
         "Accept": "application/vnd.github+json",
         "User-Agent": "MultiCloud-Decision-Engine-Demo/0.1",
@@ -351,14 +400,14 @@ def fetch_github_readonly(
     if effective_token:
         headers["Authorization"] = f"Bearer {effective_token.strip()}"
 
-    tree_url = f"https://api.github.com/repos/{owner}/{repo}/git/trees/{branch}?recursive=1"
+    tree_url = f"https://api.github.com/repos/{owner}/{repo}/git/trees/{encoded_branch}?recursive=1"
     try:
-        with httpx.Client(timeout=8.0) as client:
+        with httpx.Client(timeout=8.0, follow_redirects=False) as client:
             resp = client.get(tree_url, headers=headers)
             if resp.status_code == 404:
                 raise AppError(
                     "GITHUB_REPO_NOT_FOUND",
-                    f"Repository '{owner}/{repo}' or branch '{branch}' was not found or requires a read-only token.",
+                    f"Repository '{owner}/{repo}' or branch '{clean_branch}' was not found or requires a read-only token.",
                     status_code=404,
                 )
             if resp.status_code in {401, 403}:
@@ -382,6 +431,8 @@ def fetch_github_readonly(
             inspected_count = 0
             for item in tree_items:
                 path = item.get("path", "")
+                if _is_traversal_or_unsafe_path(path):
+                    continue
                 size = int(item.get("size", 0))
                 if _is_ignored_dir_path(path):
                     inventory.append(
@@ -402,21 +453,30 @@ def fetch_github_readonly(
                     inventory.append({"path": path, "sizeBytes": size, "status": "ignored", "reason": reason})
                     continue
 
-                raw_url = f"https://raw.githubusercontent.com/{owner}/{repo}/{branch}/{path}"
-                file_resp = client.get(raw_url, headers=headers)
-                if file_resp.status_code == 200:
-                    text = file_resp.text[: settings.max_inspected_file_bytes]
-                    inspected_files[path] = text
-                    inspected_count += 1
-                    total_bytes += len(text.encode("utf-8"))
-                    inventory.append(
-                        {
-                            "path": path,
-                            "sizeBytes": len(text.encode("utf-8")),
-                            "status": "inspected",
-                            "reason": "Fetched read-only from GitHub raw API",
-                        }
-                    )
+                encoded_path = quote(path, safe="/")
+                raw_url = f"https://raw.githubusercontent.com/{owner}/{repo}/{encoded_branch}/{encoded_path}"
+                buf = bytearray()
+                with client.stream("GET", raw_url, headers=headers) as file_resp:
+                    if file_resp.status_code != 200:
+                        continue
+                    for chunk in file_resp.iter_bytes(chunk_size=32_768):
+                        remaining = settings.max_inspected_file_bytes - len(buf)
+                        if remaining <= 0:
+                            break
+                        buf.extend(chunk[:remaining])
+                text = buf.decode("utf-8", errors="replace")
+                inspected_files[path] = text
+                inspected_count += 1
+                byte_len = len(buf)
+                total_bytes += byte_len
+                inventory.append(
+                    {
+                        "path": path,
+                        "sizeBytes": byte_len,
+                        "status": "inspected",
+                        "reason": "Fetched read-only from GitHub raw API",
+                    }
+                )
     except AppError:
         raise
     except httpx.HTTPError as exc:
@@ -427,7 +487,7 @@ def fetch_github_readonly(
         ) from exc
 
     return {
-        "repoRef": f"{owner}/{repo}@{branch}",
+        "repoRef": f"{owner}/{repo}@{clean_branch}",
         "byteSize": total_bytes,
         "fileCount": len(tree_items),
         "inventory": inventory,

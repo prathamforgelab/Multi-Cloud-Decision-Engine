@@ -57,22 +57,35 @@ export function CompareArchitecturesPage() {
   const compared = feasible.slice(0, 4);
 
   const costChartData = compared.map((c) => {
-    const findCost = (substr: string) =>
-      c.costBreakdown
-        .filter((li) => li.meter.toLowerCase().includes(substr) || li.serviceName.toLowerCase().includes(substr))
-        .reduce((acc, li) => acc + (li.monthlyINR || 0), 0);
+    const totals = {
+      compute: 0,
+      database: 0,
+      crossCloudEgress: 0,
+      ingressAndEgress: 0,
+      storageAndOps: 0,
+    };
+    for (const li of c.costBreakdown) {
+      const amount = li.monthlyINR || 0;
+      const text = `${li.meter} ${li.serviceName}`.toLowerCase();
+      if (text.includes("cross-provider") || text.includes("cross_provider")) {
+        totals.crossCloudEgress += amount;
+      } else if (text.includes("egress") || text.includes("gateway") || text.includes("load balancer") || text.includes("ingress")) {
+        totals.ingressAndEgress += amount;
+      } else if (text.includes("postgres") || text.includes("rds") || text.includes("cloud sql") || text.includes("database")) {
+        totals.database += amount;
+      } else if (text.includes("vcpu") || text.includes("cpu") || text.includes("cloud run") || text.includes("container apps") || text.includes("fargate") || text.includes("ecs")) {
+        totals.compute += amount;
+      } else {
+        totals.storageAndOps += amount;
+      }
+    }
     return {
       name: c.name.replace(" Architecture", "").replace(" Pairwise", ""),
-      Compute: Math.round(findCost("cpu") || findCost("run") || findCost("app")),
-      Database: Math.round(findCost("postgres") || findCost("sql")),
-      "Ingress & Egress": Math.round(findCost("egress") - findCost("cross-provider")),
-      "Storage & Ops": Math.round(
-        (c.monthlyCostINR || 0) -
-          (findCost("cpu") || findCost("run") || findCost("app")) -
-          (findCost("postgres") || findCost("sql")) -
-          findCost("egress")
-      ),
-      "Cross-Cloud Egress": Math.round(findCost("cross-provider")),
+      Compute: Math.round(totals.compute),
+      Database: Math.round(totals.database),
+      "Ingress & Egress": Math.round(totals.ingressAndEgress),
+      "Storage & Ops": Math.round(totals.storageAndOps),
+      "Cross-Cloud Egress": Math.round(totals.crossCloudEgress),
     };
   });
 
@@ -122,7 +135,7 @@ export function CompareArchitecturesPage() {
             Estimated Monthly Cost Breakdown (Illustrative INR)
           </h2>
           <div className="h-72 w-full">
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height="100%" minWidth={100} minHeight={240}>
               <BarChart data={costChartData} margin={{ top: 10, right: 16, left: 0, bottom: 10 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
                 <XAxis dataKey="name" tick={{ fontSize: 11 }} />
@@ -144,7 +157,7 @@ export function CompareArchitecturesPage() {
             Normalized Dimension Scores (0–100, Higher is Better)
           </h2>
           <div className="h-72 w-full">
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height="100%" minWidth={100} minHeight={240}>
               <BarChart data={dimChartData} margin={{ top: 10, right: 16, left: 0, bottom: 10 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
                 <XAxis dataKey="dimension" tick={{ fontSize: 10 }} />

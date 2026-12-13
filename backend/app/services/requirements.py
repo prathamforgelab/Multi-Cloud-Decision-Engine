@@ -1,9 +1,9 @@
 """Versioned requirement profile creation, provenance tracking, and confirmation gate."""
 
 from datetime import datetime, timezone
-from typing import Any
 import uuid
 
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -62,14 +62,25 @@ def serialize_profile(profile: RequirementProfile) -> RequirementProfileResponse
             "requiredCapabilities": constraints.get("requiredCapabilities", []),
         }
     )
+    try:
+        workload = WorkloadSpec(**workload_dict)
+        weights = ScoringWeights(**(profile.weights_json or {}))
+    except ValidationError as exc:
+        raise AppError(
+            "CORRUPT_REQUIREMENT_PROFILE",
+            "Stored requirement profile contains invalid workload or weight parameters.",
+            status_code=500,
+            details={"profileId": profile.profile_id},
+        ) from exc
+
     return RequirementProfileResponse(
         profileId=profile.profile_id,
         projectId=profile.project_id,
         version=profile.version,
         isConfirmed=profile.is_confirmed,
         confirmedAt=profile.confirmed_at,
-        workload=WorkloadSpec(**workload_dict),
-        weights=ScoringWeights(**(profile.weights_json or {})),
+        workload=workload,
+        weights=weights,
         sourcesMap=profile.sources_map_json or {},
         notes=profile.notes or "",
         createdAt=profile.created_at,

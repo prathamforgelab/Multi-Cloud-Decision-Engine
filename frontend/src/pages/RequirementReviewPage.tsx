@@ -283,7 +283,9 @@ export function RequirementReviewPage() {
                   value={workload.peakRequestsPerSecond}
                   onChange={(e) => {
                     markEdited("peakRequestsPerSecond");
-                    setWorkload({ ...workload, peakRequestsPerSecond: Number(e.target.value) || 1 });
+                    const parsed = Number(e.target.value);
+                    const safe = Number.isFinite(parsed) ? Math.min(50000, Math.max(1, Math.round(parsed))) : 1;
+                    setWorkload({ ...workload, peakRequestsPerSecond: safe });
                   }}
                 />
               </div>
@@ -303,7 +305,9 @@ export function RequirementReviewPage() {
                   value={workload.storageGB}
                   onChange={(e) => {
                     markEdited("storageGB");
-                    setWorkload({ ...workload, storageGB: Number(e.target.value) || 1 });
+                    const parsed = Number(e.target.value);
+                    const safe = Number.isFinite(parsed) ? Math.min(100000, Math.max(1, Math.round(parsed))) : 1;
+                    setWorkload({ ...workload, storageGB: safe });
                   }}
                 />
               </div>
@@ -323,7 +327,9 @@ export function RequirementReviewPage() {
                   value={workload.monthlyEgressGB}
                   onChange={(e) => {
                     markEdited("monthlyEgressGB");
-                    setWorkload({ ...workload, monthlyEgressGB: Number(e.target.value) || 0 });
+                    const parsed = Number(e.target.value);
+                    const safe = Number.isFinite(parsed) ? Math.min(500000, Math.max(0, Math.round(parsed))) : 0;
+                    setWorkload({ ...workload, monthlyEgressGB: safe });
                   }}
                 />
               </div>
@@ -383,7 +389,9 @@ export function RequirementReviewPage() {
                   value={workload.monthlyBudgetINR}
                   onChange={(e) => {
                     markEdited("monthlyBudgetINR");
-                    setWorkload({ ...workload, monthlyBudgetINR: Number(e.target.value) || 500 });
+                    const parsed = Number(e.target.value);
+                    const safe = Number.isFinite(parsed) ? Math.min(10000000, Math.max(500, Math.round(parsed))) : 500;
+                    setWorkload({ ...workload, monthlyBudgetINR: safe });
                   }}
                 />
                 <label className="mt-1.5 inline-flex items-center gap-2 text-xs text-muted cursor-pointer">

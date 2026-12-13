@@ -27,6 +27,7 @@ export function ArchitectureStudioPage() {
 
   const [viewMode, setViewMode] = useState<"2d" | "3d" | "list">("2d");
   const [graph, setGraph] = useState<ArchitectureGraph | null>(null);
+  const [graphError, setGraphError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -45,20 +46,25 @@ export function ArchitectureStudioPage() {
   useEffect(() => {
     if (!effectiveArchId) {
       setGraph(null);
+      setGraphError(null);
       return;
     }
     setSelectedArchitectureId(effectiveArchId);
     setLoading(true);
+    setGraphError(null);
     void api
       .getArchitectureGraph(effectiveArchId)
       .then((g) => {
         setGraph(g);
+        setGraphError(null);
         setSelectedNodeId((prev) =>
           prev && g.nodes.some((n) => n.id === prev) ? prev : g.nodes[0]?.id || null
         );
       })
       .catch((err) => {
         const msg = err instanceof ApiError ? err.message : "Could not load architecture graph.";
+        setGraph(null);
+        setGraphError(msg);
         pushToast({ tone: "error", title: "Graph load failed", detail: msg });
       })
       .finally(() => setLoading(false));
@@ -156,7 +162,11 @@ export function ArchitectureStudioPage() {
         </div>
       </div>
 
-      {loading || !graph ? (
+      {graphError ? (
+        <NoticeBanner tone="danger" title="Could not load architecture graph">
+          {graphError}
+        </NoticeBanner>
+      ) : loading || !graph ? (
         <PanelSkeleton lines={6} />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

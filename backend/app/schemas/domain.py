@@ -24,6 +24,116 @@ class ProjectCreateRequest(BaseModel):
     description: str = Field(default="", max_length=1000)
     inputType: InputType = "sample"
 
+    @field_validator("name")
+    @classmethod
+    def validate_project_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Project name must contain at least 2 non-whitespace characters.")
+        return cleaned
+
+    @field_validator("description")
+    @classmethod
+    def normalize_description(cls, value: str) -> str:
+        return value.strip()
+
+
+class AuthRegisterRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=255)
+    name: str = Field(..., min_length=2, max_length=120)
+    password: str = Field(..., min_length=8, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        cleaned = value.strip().lower()
+        if "@" not in cleaned or "." not in cleaned.split("@", 1)[-1] or any(ch.isspace() for ch in cleaned):
+            raise ValueError("Enter a valid email address.")
+        return cleaned
+
+    @field_validator("name")
+    @classmethod
+    def normalize_name(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Name must contain at least 2 characters.")
+        return cleaned
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_strength(cls, value: str) -> str:
+        if len(value) < 8:
+            raise ValueError("Password must be at least 8 characters long.")
+        if not any(ch.isalpha() for ch in value) or not any(ch.isdigit() for ch in value):
+            raise ValueError("Password must include at least one letter and one digit.")
+        return value
+
+
+class AuthLoginRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=255)
+    password: str = Field(..., min_length=1, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_login_email(cls, value: str) -> str:
+        return value.strip().lower()
+
+
+class AuthUserResponse(BaseModel):
+    userId: str
+    email: str
+    name: str
+    isDemo: bool
+
+
+class AuthSessionResponse(BaseModel):
+    accessToken: str
+    tokenType: Literal["Bearer"] = "Bearer"
+    expiresAt: datetime
+    sessionKind: Literal["user", "demo"]
+    user: AuthUserResponse
+
+
+class AuthMeResponse(AuthUserResponse):
+    sessionKind: Literal["user", "demo"]
+    expiresAt: datetime
+
+
+class BlobUploadInitRequest(BaseModel):
+    filename: str = Field(..., min_length=5, max_length=240)
+    sizeBytes: int = Field(..., gt=0)
+    contentType: str = Field(default="application/zip", max_length=128)
+
+
+class BlobUploadInitResponse(BaseModel):
+    uploadId: str
+    pathname: str
+    blobAccessMode: Literal["private", "public"]
+    maxArchiveBytes: int
+    expiresAt: datetime
+
+
+class BlobTokenPayload(BaseModel):
+    pathname: str = Field(..., min_length=1, max_length=512)
+    clientPayload: Optional[str] = None
+    multipart: bool = False
+
+
+class BlobTokenExchangeRequest(BaseModel):
+    type: Literal["blob.generate-client-token"]
+    payload: BlobTokenPayload
+
+
+class BlobTokenExchangeResponse(BaseModel):
+    type: Literal["blob.generate-client-token"] = "blob.generate-client-token"
+    clientToken: str
+
+
+class BlobIngestRequest(BaseModel):
+    uploadId: str = Field(..., min_length=4, max_length=64)
+    pathname: str = Field(..., min_length=1, max_length=512)
+    blobUrl: str = Field(..., min_length=10, max_length=1024)
+
 
 class GitHubImportRequest(BaseModel):
     mode: Literal["sample", "public_repo"] = "sample"
@@ -80,6 +190,16 @@ class FindingUpdateRequest(BaseModel):
     label: Optional[str] = Field(default=None, min_length=2, max_length=160)
     capability: Optional[CapabilityRole] = None
     editedNotes: Optional[str] = Field(default=None, max_length=500)
+
+    @field_validator("label")
+    @classmethod
+    def validate_optional_label(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if len(cleaned) < 2:
+            raise ValueError("Label must contain at least 2 non-whitespace characters.")
+        return cleaned
 
 
 class AnalysisRunResponse(BaseModel):
@@ -149,6 +269,25 @@ class WorkloadSpec(BaseModel):
             raise ValueError("At least one cloud provider must be allowed.")
         return seen
 
+    @field_validator("security")
+    @classmethod
+    def normalize_security(cls, value: list[str]) -> list[str]:
+        seen: list[str] = []
+        for item in value:
+            cleaned = item.strip()
+            if cleaned and cleaned not in seen:
+                seen.append(cleaned)
+        return seen
+
+    @field_validator("requiredCapabilities")
+    @classmethod
+    def deduplicate_capabilities(cls, value: list[CapabilityRole]) -> list[CapabilityRole]:
+        seen: list[CapabilityRole] = []
+        for item in value:
+            if item not in seen:
+                seen.append(item)
+        return seen
+
 
 class ScoringWeights(BaseModel):
     cost: float = Field(default=30.0, ge=0.0, le=100.0)
@@ -182,6 +321,8 @@ class ScoringWeights(BaseModel):
             "operationalSimplicity": self.operationalSimplicity,
         }
         total = sum(raw.values())
+        if total <= 0:
+            raise ValueError("At least one scoring weight must be greater than zero.")
         return {k: v / total for k, v in raw.items()}
 
 

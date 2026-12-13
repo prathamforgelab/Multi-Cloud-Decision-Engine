@@ -12,8 +12,10 @@ from app.db.migrations import reset_initialization_cache
 from app.main import create_app
 
 
-def test_graph_terraform_and_project_deletion_flow(client: TestClient) -> None:
-    demo = client.post("/v1/demo/load").json()
+def test_graph_terraform_and_project_deletion_flow(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    demo = client.post("/v1/demo/load", headers=auth_headers).json()
     pid = demo["projectId"]
     prof = demo["profiles"][0]
 
@@ -22,6 +24,7 @@ def test_graph_terraform_and_project_deletion_flow(client: TestClient) -> None:
     patched = client.patch(
         f"/v1/projects/{pid}/findings/{finding_id}",
         json={"userStatus": "confirmed", "editedNotes": "Verified Express API"},
+        headers=auth_headers,
     )
     assert patched.status_code == 200
     assert patched.json()["userStatus"] == "confirmed"
@@ -36,13 +39,16 @@ def test_graph_terraform_and_project_deletion_flow(client: TestClient) -> None:
             "notes": "Confirmed",
             "confirm": True,
         },
+        headers=auth_headers,
     )
-    rec = client.post(f"/v1/projects/{pid}/recommendations", json={}).json()
+    rec = client.post(
+        f"/v1/projects/{pid}/recommendations", json={}, headers=auth_headers
+    ).json()
     top_arch = rec["feasibleCandidates"][0]
     arch_id = top_arch["architectureId"]
 
     # Shared graph endpoint returns stable node IDs and edge boundary metadata
-    graph_resp = client.get(f"/v1/architectures/{arch_id}/graph")
+    graph_resp = client.get(f"/v1/architectures/{arch_id}/graph", headers=auth_headers)
     assert graph_resp.status_code == 200
     graph = graph_resp.json()
     node_ids = {n["id"] for n in graph["nodes"]}
@@ -53,13 +59,17 @@ def test_graph_terraform_and_project_deletion_flow(client: TestClient) -> None:
 
     # Hybrid candidate exposes cross-provider boundary edges
     hybrid_arch = next(c for c in rec["feasibleCandidates"] if c["hybrid"])
-    hybrid_graph = client.get(f"/v1/architectures/{hybrid_arch['architectureId']}/graph").json()
+    hybrid_graph = client.get(
+        f"/v1/architectures/{hybrid_arch['architectureId']}/graph",
+        headers=auth_headers,
+    ).json()
     assert any(e["crossesProviderBoundary"] is True for e in hybrid_graph["edges"])
 
     # Invalid slug rejected by Terraform allowlist validator
     bad_tf = client.post(
         f"/v1/architectures/{arch_id}/terraform",
         json={"projectSlug": "BAD_SLUG; rm -rf /"},
+        headers=auth_headers,
     )
     assert bad_tf.status_code == 422
 
@@ -67,6 +77,7 @@ def test_graph_terraform_and_project_deletion_flow(client: TestClient) -> None:
     good_tf = client.post(
         f"/v1/architectures/{arch_id}/terraform",
         json={"projectSlug": "psit-demo-api"},
+        headers=auth_headers,
     )
     assert good_tf.status_code == 201
     artifact = good_tf.json()
@@ -83,9 +94,15 @@ def test_graph_terraform_and_project_deletion_flow(client: TestClient) -> None:
     assert report["result"] in {"passed_static", "passed_cli"}
 
     # Report endpoint & ZIP download
-    rep_resp = client.get(f"/v1/artifacts/{artifact['artifactId']}/validation-report")
+    rep_resp = client.get(
+        f"/v1/artifacts/{artifact['artifactId']}/validation-report",
+        headers=auth_headers,
+    )
     assert rep_resp.status_code == 200
-    dl_resp = client.get(f"/v1/artifacts/{artifact['artifactId']}/download")
+    dl_resp = client.get(
+        f"/v1/artifacts/{artifact['artifactId']}/download",
+        headers=auth_headers,
+    )
     assert dl_resp.status_code == 200
     with zipfile.ZipFile(io.BytesIO(dl_resp.content), "r") as zf:
         assert "main.tf" in zf.namelist()
@@ -96,7 +113,7 @@ def test_graph_terraform_and_project_deletion_flow(client: TestClient) -> None:
     assert h_ok.status_code == 200
     assert h_ok.json()["database"]["connected"] is True
 
-    list_resp = client.get("/v1/projects")
+    list_resp = client.get("/v1/projects", headers=auth_headers)
     assert list_resp.status_code == 200
     assert any(item["projectId"] == pid for item in list_resp.json())
 
@@ -105,11 +122,17 @@ def test_graph_terraform_and_project_deletion_flow(client: TestClient) -> None:
     assert len(cat_resp.json()["services"]) >= 18
 
     # Delete project cascades cleanly
-    del_resp = client.delete(f"/v1/projects/{pid}")
+    del_resp = client.delete(f"/v1/projects/{pid}", headers=auth_headers)
     assert del_resp.status_code == 204
-    assert client.get(f"/v1/projects/{pid}").status_code == 404
-    assert client.get(f"/v1/architectures/{arch_id}/graph").status_code == 404
-    assert client.get(f"/v1/artifacts/{artifact['artifactId']}/validation-report").status_code == 404
+    assert client.get(f"/v1/projects/{pid}", headers=auth_headers).status_code == 404
+    assert client.get(f"/v1/architectures/{arch_id}/graph", headers=auth_headers).status_code == 404
+    assert (
+        client.get(
+            f"/v1/artifacts/{artifact['artifactId']}/validation-report",
+            headers=auth_headers,
+        ).status_code
+        == 404
+    )
 
 
 def test_serverless_without_database_url_refuses_local_sqlite(monkeypatch: pytest.MonkeyPatch) -> None:

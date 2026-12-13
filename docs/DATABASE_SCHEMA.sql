@@ -1,12 +1,30 @@
--- Reference PostgreSQL DDL matching backend/app/db/models.py and specs/API_AND_DATABASE_SPEC.md.
--- Note: SQLAlchemy Base.metadata.create_all() initializes these tables automatically on startup.
+-- Reference PostgreSQL DDL matching backend/app/db/models.py.
+-- Note: SQLAlchemy Base.metadata.create_all() and additive migrations initialize these tables automatically on startup.
 
 CREATE TABLE IF NOT EXISTS users (
   user_id VARCHAR(64) PRIMARY KEY,
   email VARCHAR(255) UNIQUE NOT NULL,
   name VARCHAR(255) NOT NULL,
-  created_at TIMESTAMPTZ DEFAULT NOW()
+  password_hash VARCHAR(512),
+  is_demo BOOLEAN NOT NULL DEFAULT FALSE,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS auth_sessions (
+  session_id VARCHAR(64) PRIMARY KEY,
+  user_id VARCHAR(64) NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+  token_hash VARCHAR(128) UNIQUE NOT NULL,
+  session_kind VARCHAR(16) NOT NULL DEFAULT 'user',
+  expires_at TIMESTAMPTZ NOT NULL,
+  revoked_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  last_seen_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS ix_auth_sessions_user_id ON auth_sessions(user_id);
+CREATE INDEX IF NOT EXISTS ix_auth_sessions_expires_at ON auth_sessions(expires_at);
 
 CREATE TABLE IF NOT EXISTS projects (
   project_id VARCHAR(64) PRIMARY KEY,
@@ -20,6 +38,26 @@ CREATE TABLE IF NOT EXISTS projects (
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+CREATE INDEX IF NOT EXISTS ix_projects_user_id ON projects(user_id);
+
+CREATE TABLE IF NOT EXISTS pending_blob_uploads (
+  upload_id VARCHAR(64) PRIMARY KEY,
+  user_id VARCHAR(64) NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+  project_id VARCHAR(64) NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+  pathname VARCHAR(512) NOT NULL,
+  blob_url VARCHAR(1024),
+  expected_size_bytes INTEGER NOT NULL,
+  content_type VARCHAR(128) NOT NULL DEFAULT 'application/zip',
+  status VARCHAR(32) NOT NULL DEFAULT 'pending',
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  consumed_at TIMESTAMPTZ,
+  cleaned_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS ix_pending_blob_uploads_user_id ON pending_blob_uploads(user_id);
+CREATE INDEX IF NOT EXISTS ix_pending_blob_uploads_project_id ON pending_blob_uploads(project_id);
 
 CREATE TABLE IF NOT EXISTS sources (
   source_id VARCHAR(64) PRIMARY KEY,

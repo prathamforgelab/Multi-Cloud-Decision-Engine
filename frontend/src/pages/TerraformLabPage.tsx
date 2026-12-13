@@ -21,6 +21,7 @@ export function TerraformLabPage() {
 
   const [loading, setLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [projectSlug, setProjectSlug] = useState("multicloud-demo-api");
   const [activeFile, setActiveFile] = useState<string>("main.tf");
   const [artifact, setArtifact] = useState<ArtifactBundle | null>(latestArtifact);
@@ -41,6 +42,27 @@ export function TerraformLabPage() {
       setSelectedArchitectureId(effectiveArchId);
     }
   }, [effectiveArchId, setSelectedArchitectureId]);
+
+  useEffect(() => {
+    if (latestArtifact && latestArtifact.architectureId === effectiveArchId) {
+      setArtifact(latestArtifact);
+    } else {
+      setArtifact(null);
+    }
+  }, [effectiveArchId, latestArtifact]);
+
+  const handleDownloadZip = async () => {
+    if (!artifact || downloading) return;
+    setDownloading(true);
+    try {
+      await api.downloadArtifactZip(artifact.artifactId, `${projectSlug}-terraform-review-only.zip`);
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : "Could not download Terraform ZIP bundle.";
+      pushToast({ tone: "error", title: "Download failed", detail: msg });
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   const handleGenerate = async () => {
     if (!effectiveArchId) return;
@@ -212,11 +234,16 @@ export function TerraformLabPage() {
                   <div className="pt-3 border-t border-line px-2 space-y-2">
                     <a
                       href={api.getArtifactDownloadUrl(artifact.artifactId)}
-                      download
+                      download={`${projectSlug}-terraform-review-only.zip`}
+                      aria-disabled={downloading}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        void handleDownloadZip();
+                      }}
                       className="btn-primary w-full !py-2 text-xs"
                     >
                       <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                      Download ZIP Bundle
+                      {downloading ? "Downloading ZIP..." : "Download ZIP Bundle"}
                     </a>
                     <p className="text-[10px] font-mono text-muted break-all">
                       SHA-256: {artifact.checksum.slice(0, 20)}...

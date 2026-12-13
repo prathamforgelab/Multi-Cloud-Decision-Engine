@@ -10,6 +10,9 @@ backend/__pycache__/
 *.pyo
 *.pyd
 .pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
 
 # Local SQLite databases & temp artifacts
 *.db

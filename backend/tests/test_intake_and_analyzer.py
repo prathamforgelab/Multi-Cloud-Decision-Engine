@@ -98,10 +98,13 @@ def test_zip_enforces_size_and_file_count_limits() -> None:
     assert exc_size.value.code == "ARCHIVE_TOO_LARGE"
 
 
-def test_zip_and_github_upload_endpoints(client: TestClient) -> None:
+def test_zip_and_github_upload_endpoints(
+    client: TestClient, auth_headers: dict[str, str]
+) -> None:
     proj = client.post(
         "/v1/projects",
         json={"name": "Zip Upload Test", "description": "Testing ZIP route", "inputType": "zip"},
+        headers=auth_headers,
     )
     assert proj.status_code == 201
     pid = proj.json()["projectId"]
@@ -112,6 +115,7 @@ def test_zip_and_github_upload_endpoints(client: TestClient) -> None:
     upload = client.post(
         f"/v1/projects/{pid}/imports/zip",
         files={"file": ("sample-app.zip", buf.getvalue(), "application/zip")},
+        headers=auth_headers,
     )
     assert upload.status_code == 200
     assert len(upload.json()["analysisRun"]["findings"]) >= 2
@@ -120,6 +124,7 @@ def test_zip_and_github_upload_endpoints(client: TestClient) -> None:
     gh = client.post(
         f"/v1/projects/{pid}/imports/github",
         json={"mode": "sample", "branch": "main"},
+        headers=auth_headers,
     )
     assert gh.status_code == 200
     assert gh.json()["source"]["kind"] == "github"

@@ -1,11 +1,13 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
+  AlertCircle,
   CheckCircle2,
   FileArchive,
   GitBranch,
   Lock,
   Play,
+  RotateCcw,
   Sliders,
   Upload,
 } from "lucide-react";
@@ -14,7 +16,7 @@ import { formatBytes } from "../lib/format";
 import { useWorkspace } from "../context/WorkspaceContext";
 import { ProjectWorkflowBar } from "../components/ProjectWorkflowBar";
 import { NoticeBanner, PanelSkeleton, StatusBadge } from "../components/ui";
-import type { UploadCapabilities } from "../types/domain";
+import type { UploadCapabilities, UploadProgressInfo } from "../types/domain";
 
 type IntakeTab = "sample" | "github" | "zip" | "manual";
 
@@ -36,6 +38,18 @@ export function ProjectIntakePage() {
   // ZIP state
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [importing, setImporting] = useState(false);
+  const [uploadStage, setUploadStage] = useState<
+    "authorizing" | "uploading" | "ingesting" | null
+  >(null);
+  const [uploadProgress, setUploadProgress] = useState<UploadProgressInfo | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      uploadAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (id && activeProject?.projectId !== id) {
@@ -82,41 +96,95 @@ export function ProjectIntakePage() {
     }
   };
 
-  const handleZipUpload = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const runZipUpload = async () => {
     if (!selectedFile) {
       pushToast({ tone: "warning", title: "Select a .zip file first" });
       return;
     }
     if (!selectedFile.name.toLowerCase().endsWith(".zip")) {
-      pushToast({ tone: "error", title: "Invalid file type", detail: "Only .zip files are allowed." });
+      const msg = "Only .zip files are allowed.";
+      setUploadError(msg);
+      pushToast({ tone: "error", title: "Invalid file type", detail: msg });
       return;
     }
-    const maxBytes = (uploadCaps?.maxDirectZipMB || 50) * 1024 * 1024;
-    if (selectedFile.size > maxBytes) {
+
+    const directLimitMB = uploadCaps?.maxDirectZipMB ?? 50;
+    const directLimitBytes = Math.floor(directLimitMB * 1024 * 1024);
+    const maxArchiveMB = uploadCaps?.maxSynopsisTargetMB ?? 50;
+    const maxArchiveBytes = Math.floor(maxArchiveMB * 1024 * 1024);
+
+    if (selectedFile.size === 0) {
+      const msg = "Selected .zip archive is empty.";
+      setUploadError(msg);
+      pushToast({ tone: "error", title: "ZIP upload rejected", detail: msg });
+      return;
+    }
+
+    if (selectedFile.size > maxArchiveBytes) {
+      const msg = `Archive size (${formatBytes(selectedFile.size)}) exceeds the ${maxArchiveMB} MB repository archive limit.`;
+      setUploadError(msg);
+      pushToast({ tone: "error", title: "Archive exceeds limit", detail: msg });
+      return;
+    }
+
+    const requiresBlob = selectedFile.size > directLimitBytes;
+    if (requiresBlob && uploadCaps && !uploadCaps.directBlobUploadEnabled) {
+      const msg = `Direct multipart uploads are limited to ${directLimitMB} MB here, and Vercel Blob large-file upload is not configured (BLOB_READ_WRITE_TOKEN absent). Upload an archive <= ${directLimitMB} MB or use GitHub repository import.`;
+      setUploadError(msg);
       pushToast({
         tone: "error",
         title: "Archive exceeds direct upload cap",
-        detail: `Max direct upload here is ${uploadCaps?.maxDirectZipMB ?? 50} MB.`,
+        detail: msg,
       });
       return;
     }
 
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
     setImporting(true);
+    setUploadError(null);
+    setUploadProgress({ loaded: 0, total: selectedFile.size, percentage: 0 });
+    setUploadStage(requiresBlob ? "authorizing" : "uploading");
+
     try {
-      await api.importZip(activeProject.projectId, selectedFile);
+      if (requiresBlob && uploadCaps?.directBlobUploadEnabled) {
+        await api.importZipViaBlob(activeProject.projectId, selectedFile, {
+          onStage: setUploadStage,
+          onProgress: setUploadProgress,
+          signal: controller.signal,
+        });
+      } else {
+        await api.importZip(activeProject.projectId, selectedFile, {
+          onProgress: setUploadProgress,
+          signal: controller.signal,
+        });
+      }
+      setUploadStage("ingesting");
       await selectProject(activeProject.projectId);
+      setUploadError(null);
       pushToast({
         tone: "success",
         title: "ZIP archive inspected safely",
-        detail: `${selectedFile.name} analyzed in memory with path-traversal and symlink checks.`,
+        detail: `${selectedFile.name} analyzed with path-traversal, ZIP-bomb, and symlink checks.`,
       });
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : "ZIP inspection failed.";
-      pushToast({ tone: "error", title: "ZIP upload rejected", detail: msg });
+      setUploadError(msg);
+      pushToast({
+        tone: err instanceof ApiError && err.code === "REQUEST_ABORTED" ? "warning" : "error",
+        title: err instanceof ApiError && err.code === "REQUEST_ABORTED" ? "ZIP upload cancelled" : "ZIP upload rejected",
+        detail: msg,
+      });
     } finally {
+      uploadAbortRef.current = null;
       setImporting(false);
+      setUploadStage(null);
     }
+  };
+
+  const handleZipUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runZipUpload();
   };
 
   const source = activeProject.latestSource;
@@ -185,8 +253,11 @@ export function ProjectIntakePage() {
               disabled={importing}
               onClick={async () => {
                 setImporting(true);
-                await loadDemoProject();
+                const demo = await loadDemoProject();
                 setImporting(false);
+                if (demo && demo.projectId !== activeProject.projectId) {
+                  navigate(`/projects/${demo.projectId}/intake`, { replace: true });
+                }
               }}
             >
               <Play className="h-4 w-4" aria-hidden="true" />
@@ -280,13 +351,24 @@ export function ProjectIntakePage() {
               Enforces path-traversal rejection (<code>..</code> / absolute paths), symlink ignoring,
               no nested archive expansion, 1 MB per-file text cap, 200 MB expanded cap, and{" "}
               <strong>{uploadCaps ? `${uploadCaps.maxDirectZipMB} MB` : "50 MB"}</strong> direct
-              upload cap.{" "}
-              {uploadCaps && !uploadCaps.directBlobUploadEnabled && (
+              multipart upload cap
+              {uploadCaps?.isServerless && uploadCaps.vercelPayloadCapMB
+                ? ` (reserved headroom under ${uploadCaps.vercelPayloadCapMB} MB serverless payload limit)`
+                : ""}
+              .{" "}
+              {uploadCaps && uploadCaps.directBlobUploadEnabled ? (
+                <span>
+                  Larger archives up to {uploadCaps.maxSynopsisTargetMB} MB route automatically via
+                  short-lived Vercel Blob credentials (<code>{uploadCaps.blobAccessMode || "private"}</code>)
+                  and are deleted immediately after inspection.
+                </span>
+              ) : uploadCaps ? (
                 <span>
                   Direct Vercel Blob large-archive upload is currently disabled (
-                  <code>BLOB_READ_WRITE_TOKEN</code> not configured).
+                  <code>BLOB_READ_WRITE_TOKEN</code> not configured); direct uploads up to{" "}
+                  <strong>{uploadCaps.maxDirectZipMB} MB</strong> and GitHub imports remain active.
                 </span>
-              )}
+              ) : null}
             </NoticeBanner>
 
             <div className="rounded-panel border-2 border-dashed border-line bg-slate-50/60 p-6 text-center space-y-3">
@@ -303,7 +385,12 @@ export function ProjectIntakePage() {
                   type="file"
                   accept=".zip,application/zip"
                   className="sr-only"
-                  onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                  disabled={importing}
+                  onChange={(e) => {
+                    setSelectedFile(e.target.files?.[0] || null);
+                    setUploadError(null);
+                    setUploadProgress(null);
+                  }}
                 />
                 <p className="text-xs text-muted mt-1">
                   {selectedFile
@@ -311,14 +398,77 @@ export function ProjectIntakePage() {
                     : "Only allowlisted manifest and text files are inspected in memory."}
                 </p>
               </div>
-              <button
-                type="submit"
-                className="btn-primary"
-                disabled={importing || !selectedFile}
-              >
-                {importing ? "Inspecting Archive..." : "Validate & Inspect ZIP"}
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  disabled={importing || !selectedFile}
+                >
+                  {importing ? "Inspecting Archive..." : "Validate & Inspect ZIP"}
+                </button>
+                {importing && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => uploadAbortRef.current?.abort()}
+                  >
+                    Cancel Upload
+                  </button>
+                )}
+              </div>
             </div>
+
+            {importing && uploadProgress && (
+              <div className="rounded-control border border-cobalt-200 bg-cobalt-50/60 p-3 space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-medium text-ink">
+                  <span>
+                    {uploadStage === "authorizing"
+                      ? "Requesting short-lived upload credential..."
+                      : uploadStage === "ingesting"
+                        ? "Extracting and scanning archive safely..."
+                        : "Uploading archive..."}
+                  </span>
+                  <span className="font-mono text-cobalt-700">{uploadProgress.percentage}%</span>
+                </div>
+                <div
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={uploadProgress.percentage}
+                  className="h-2 w-full overflow-hidden rounded-full bg-slate-200"
+                >
+                  <div
+                    className="h-full bg-cobalt-600 transition-all duration-150"
+                    style={{ width: `${uploadProgress.percentage}%` }}
+                  />
+                </div>
+                <p className="text-[11px] text-muted font-mono">
+                  {formatBytes(uploadProgress.loaded)} / {formatBytes(uploadProgress.total)}
+                </p>
+              </div>
+            )}
+
+            {uploadError && !importing && (
+              <div
+                role="alert"
+                className="rounded-control border border-crimson-200 bg-crimson-50 p-3 text-xs text-crimson-700 flex flex-wrap items-center justify-between gap-2"
+              >
+                <div className="flex items-start gap-2 min-w-0">
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                  <p className="break-words">{uploadError}</p>
+                </div>
+                {selectedFile && (
+                  <button
+                    type="button"
+                    className="btn-secondary !py-1.5 text-xs shrink-0"
+                    onClick={() => void runZipUpload()}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    Retry Upload
+                  </button>
+                )}
+              </div>
+            )}
           </form>
         )}
 

@@ -2,7 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -36,16 +36,29 @@ class Settings(BaseSettings):
     postgres_url_non_pooling: Optional[str] = None
     allow_ephemeral_sqlite_on_vercel: bool = False
 
-    # Comma-separated CORS allowlist
+    # Comma-separated CORS allowlist. Production requires explicit HTTPS origin(s); wildcard is rejected.
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    # Authentication & rate-limiting parameters (no hardcoded secrets)
+    session_ttl_hours: int = 24
+    demo_session_ttl_hours: int = 12
+    auth_rate_limit_per_minute: int = 20
+    demo_rate_limit_per_minute: int = 15
+    write_rate_limit_per_minute: int = 60
+    rate_limit_enabled: bool = True
 
     # Optional integrations (must remain optional so bundled demo works with zero secrets)
     github_readonly_token: Optional[str] = None
     blob_read_write_token: Optional[str] = None
+    blob_access_mode: Literal["private", "public"] = "private"
+    blob_token_ttl_seconds: int = 300
 
-    # Import & security safeguards (synopsis targets + serverless direct-body bounds)
+    # Import & security safeguards
+    # Vercel Functions cap total request bodies at 4.5 MB; 4.0 MiB direct ZIP cap reserves
+    # ~500 KB headroom for multipart/form-data framing and HTTP headers.
     max_zip_mb_local: int = 50
-    max_zip_mb_serverless: float = 4.5
+    max_zip_mb_serverless: float = 4.0
+    vercel_payload_cap_mb: float = 4.5
     max_zip_expanded_mb: int = 200
     max_zip_files: int = 5000
     max_inspected_file_bytes: int = 1_048_576
@@ -56,9 +69,23 @@ class Settings(BaseSettings):
         return bool(self.vercel or self.vercel_env)
 
     @property
+    def is_production(self) -> bool:
+        return (
+            self.app_env.strip().lower() == "production"
+            or (self.vercel_env or "").strip().lower() == "production"
+        )
+
+    @property
     def cors_origin_list(self) -> list[str]:
-        origins = [o.strip() for o in self.cors_origins.split(",") if o.strip()]
-        return origins or ["http://localhost:5173"]
+        origins = [
+            o.strip().rstrip("/")
+            for o in self.cors_origins.split(",")
+            if o.strip() and o.strip() != "*"
+        ]
+        if self.is_production:
+            # Fail closed in production: require explicit HTTPS origins and drop localhost/plain HTTP.
+            return [o for o in origins if o.lower().startswith("https://")]
+        return origins or ["http://localhost:5173", "http://127.0.0.1:5173"]
 
     @property
     def database_url_source(self) -> str:

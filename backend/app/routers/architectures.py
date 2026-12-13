@@ -1,17 +1,19 @@
 """Architecture graph and Terraform generation routes."""
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.errors import AppError
+from app.core.rate_limit import enforce_rate_limit
 from app.db.base import get_db
-from app.db.models import Architecture
 from app.db.repository import serialize_architecture_graph
 from app.schemas.domain import (
     ArchitectureGraphResponse,
     ArtifactResponse,
     TerraformGenerateRequest,
 )
+from app.services.auth import AuthContext, get_current_auth, get_owned_architecture_or_raise
 from app.services.terraform import generate_terraform_artifact
 
 router = APIRouter(prefix="/v1/architectures", tags=["architectures"])
@@ -19,15 +21,11 @@ router = APIRouter(prefix="/v1/architectures", tags=["architectures"])
 
 @router.get("/{architecture_id}/graph", response_model=ArchitectureGraphResponse)
 def get_architecture_graph(
-    architecture_id: str, db: Session = Depends(get_db)
+    architecture_id: str,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
 ) -> ArchitectureGraphResponse:
-    arch = db.get(Architecture, architecture_id)
-    if arch is None:
-        raise AppError(
-            "ARCHITECTURE_NOT_FOUND",
-            f"Architecture '{architecture_id}' was not found.",
-            status_code=404,
-        )
+    arch = get_owned_architecture_or_raise(db, architecture_id, auth.user)
     if not arch.feasible:
         raise AppError(
             "ARCHITECTURE_EXCLUDED",
@@ -44,16 +42,20 @@ def get_architecture_graph(
 )
 def generate_terraform(
     architecture_id: str,
+    request: Request,
     payload: TerraformGenerateRequest | None = None,
+    auth: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_db),
 ) -> ArtifactResponse:
-    arch = db.get(Architecture, architecture_id)
-    if arch is None:
-        raise AppError(
-            "ARCHITECTURE_NOT_FOUND",
-            f"Architecture '{architecture_id}' was not found.",
-            status_code=404,
-        )
+    arch = get_owned_architecture_or_raise(db, architecture_id, auth.user)
+    settings = get_settings()
+    enforce_rate_limit(
+        request,
+        bucket="terraform_generate",
+        limit=settings.write_rate_limit_per_minute,
+        subject=auth.user.user_id,
+        settings=settings,
+    )
     req = payload or TerraformGenerateRequest()
     artifact = generate_terraform_artifact(db, arch, project_slug=req.projectSlug)
     db.commit()

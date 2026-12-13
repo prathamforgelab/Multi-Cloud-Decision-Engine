@@ -92,6 +92,9 @@ export function Architecture3DView({
     const grid = new THREE.GridHelper(16, 16, 0xcbd5e1, 0xe2e8f0);
     scene.add(grid);
 
+    const geometriesToDispose: THREE.BufferGeometry[] = [];
+    const materialsToDispose: THREE.Material[] = [];
+
     // Provider zone base plates
     const uniqueProviders = Array.from(new Set(graph.nodes.map((n) => n.provider)));
     uniqueProviders.forEach((prov) => {
@@ -105,6 +108,8 @@ export function Architecture3DView({
         transparent: true,
         opacity: 0.12,
       });
+      geometriesToDispose.push(plateGeo);
+      materialsToDispose.push(plateMat);
       const plate = new THREE.Mesh(plateGeo, plateMat);
       plate.position.set(graph.hybrid ? avgX : 0, 0.04, 0);
       scene.add(plate);
@@ -126,6 +131,8 @@ export function Architecture3DView({
         roughness: 0.35,
         metalness: 0.12,
       });
+      geometriesToDispose.push(boxGeo);
+      materialsToDispose.push(boxMat);
       const mesh = new THREE.Mesh(boxGeo, boxMat);
       mesh.position.copy(pos);
       mesh.userData = { nodeId: node.id };
@@ -139,6 +146,8 @@ export function Architecture3DView({
         transparent: true,
         opacity: 0.9,
       });
+      geometriesToDispose.push(haloGeo);
+      materialsToDispose.push(haloMat);
       const halo = new THREE.Mesh(haloGeo, haloMat);
       halo.rotation.x = -Math.PI / 2;
       halo.position.set(pos.x, pos.y - 0.34, pos.z);
@@ -162,6 +171,8 @@ export function Architecture3DView({
         color: edge.crossesProviderBoundary ? 0xdc2626 : 0x475569,
         roughness: 0.4,
       });
+      geometriesToDispose.push(tubeGeo);
+      materialsToDispose.push(tubeMat);
       const tube = new THREE.Mesh(tubeGeo, tubeMat);
       scene.add(tube);
     });
@@ -228,6 +239,9 @@ export function Architecture3DView({
       window.removeEventListener("resize", handleResize);
       renderer.domElement.removeEventListener("pointerdown", handlePointerDown);
       controls.dispose();
+      grid.dispose();
+      geometriesToDispose.forEach((g) => g.dispose());
+      materialsToDispose.forEach((m) => m.dispose());
       renderer.dispose();
     };
   }, [graph]);

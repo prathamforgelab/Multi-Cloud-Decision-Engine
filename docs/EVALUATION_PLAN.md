@@ -1,12 +1,13 @@
 # Proposed Evaluation Plan (Non-Measured Project Targets)
 
-This document defines the evaluation protocol proposed for the B.Tech major project (**28_CSAI_4A_14**). These items are evaluation objectives and test targets, **not** claimed empirical measurements.
+This document defines the evaluation protocol proposed for the B.Tech major project (**28_CSAI_4A_14**). These items are evaluation objectives and test targets, **not** claimed empirical benchmark measurements.
 
-| Evaluation Area | Proposed Verification Criterion | Status in Demo Build |
+| Evaluation Area | Proposed Verification Criterion | Status in Phase 1 Build |
 |---|---|---|
-| **Import & Static Analysis Safety** | Zero code execution; path traversal and nested archive rejection; secret redaction on synthetic credentials | Verified via automated Pytest suite on synthetic fixtures |
-| **Hard-Constraint Fidelity** | Disallowed providers, >2 providers, unsupported residency, hard availability gaps, and `unknown` security flags must exclude candidates with explicit reason codes | Verified via automated Pytest suite |
+| **Authentication & User Isolation** | PBKDF2 password hashing, DB-backed expiring/revocable sessions, rate limiting, fail-closed prod CORS, isolated demo workspaces, and `403` enforcement across all user resources | Verified locally via automated Pytest (`test_auth_and_isolation.py`), Vitest UI auth tests, and live `uvicorn` smoke check |
+| **Import, Blob Upload & Static Safety** | Zero code execution; path traversal, ZIP bomb, encrypted ZIP, symlink, SSRF Blob URL, and nested archive defense; secret redaction; Blob temp cleanup in `finally` | Verified locally via automated Pytest (`test_intake_and_analyzer.py`, `test_blob_upload_and_intake.py`) and mocked `@vercel/blob/client` Vitest specs; live Vercel Blob CDN upload requires deployed `BLOB_READ_WRITE_TOKEN` |
+| **Hard-Constraint Fidelity & Engine Correctness** | Incomplete hard-budget rejection, explicit encryption & unknown capability checks, missing vs composite SLA checks, per-service residency filtering, and consistent hybrid-margin explanations | Verified locally via automated Pytest (`test_engine_and_constraints.py`, `test_engine_regressions.py`) |
 | **Scoring Reproducibility** | Identical confirmed inputs + weights reproduce exact scores; `totalScore` equals sum of displayed dimension contributions | Verified via automated Pytest suite |
-| **2D / 3D Graph Synchronization** | Same JSON graph drives 2D React Flow, 3D Three.js, and accessible node/edge index; selection syncs by stable ID | Verified via Vitest component tests and manual review |
-| **IaC Allowlist & Review Guard** | Only allowlisted patterns render HCL; invalid slugs rejected; `plan`/`apply` disabled; CLI absence reported honestly | Verified via automated Pytest and Vitest suites |
-| **Faculty Demo Walkthrough** | End-to-end sample flow from intake through Terraform download on named local hardware and deployed Vercel URLs | Ready for live demonstration; Vercel deployment check pending user account connection |
+| **2D / 3D Graph Synchronization** | Same JSON graph drives 2D React Flow, 3D Three.js, and accessible node/edge index; selection syncs by stable ID; GPU resources disposed on unmount | Verified via Vitest component tests and manual code inspection |
+| **IaC Allowlist & Review Guard** | Only allowlisted patterns render HCL; invalid slugs rejected; `plan`/`apply` never run; authenticated ZIP download | Verified via automated Pytest suite and live HTTP E2E check; `terraform fmt -check` & isolated `terraform init -backend=false && validate` configured in GitHub Actions (not run locally due to absent `terraform` binary) |
+| **PostgreSQL & Vercel Deployment Verification** | `pg8000` driver normalization, TLS context, and 21-table PostgreSQL DDL compilation verified locally; live external PostgreSQL/Vercel smoke check | PostgreSQL DDL & `pg8000` URL normalization verified locally; live Neon/Supabase DB & Vercel production URL smoke check pending external deployment credentials |

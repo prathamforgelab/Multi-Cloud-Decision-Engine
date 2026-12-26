@@ -8,13 +8,31 @@ export default defineConfig({
     strictPort: true,
   },
   build: {
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks: {
-          react_vendor: ["react", "react-dom", "react-router-dom"],
-          flow_vendor: ["@xyflow/react"],
-          three_vendor: ["three"],
-          charts_vendor: ["recharts"],
+        codeSplitting: {
+          groups: [
+            {
+              name: "react_vendor",
+              test: /[\\/]node_modules[\\/](?:react|react-dom|react-router-dom)[\\/]/,
+              priority: 20,
+            },
+            {
+              name: "flow_vendor",
+              test: /[\\/]node_modules[\\/]@xyflow[\\/]react[\\/]/,
+              priority: 15,
+            },
+            {
+              name: "three_vendor",
+              test: /[\\/]node_modules[\\/]three[\\/]/,
+              priority: 15,
+            },
+            {
+              name: "charts_vendor",
+              test: /[\\/]node_modules[\\/]recharts[\\/]/,
+              priority: 15,
+            },
+          ],
         },
       },
     },

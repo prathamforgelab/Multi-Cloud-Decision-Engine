@@ -34,9 +34,13 @@
     "tailwindcss": "^3.4.17",
     "typescript": "^5.7.2",
     "vite": "^8.4.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "parse5": "^8.1.1"
   },
   "overrides": {
-    "zod": ">=4.6.6"
+    "zod": ">=4.6.6",
+    "jsdom": {
+      "parse5": "$parse5"
+    }
   }
 }

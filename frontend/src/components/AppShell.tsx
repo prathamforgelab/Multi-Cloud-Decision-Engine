@@ -232,6 +232,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     type="button"
                     onClick={() => setProfileOpen((v) => !v)}
                     className="inline-flex items-center gap-1.5 rounded-control border border-line bg-white px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-slate-50"
+                    aria-label={authUser.isDemo ? "Demo Session" : authUser.name}
                     aria-expanded={profileOpen}
                   >
                     <User className="h-3.5 w-3.5 text-cobalt-600" aria-hidden="true" />

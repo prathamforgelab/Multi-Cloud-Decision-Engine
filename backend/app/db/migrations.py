@@ -144,7 +144,23 @@ def cleanup_expired_records(
 def init_db(engine: Engine, session_factory: sessionmaker[Session]) -> None:
     """Create missing tables, apply safe additive migrations, and seed curated catalogue idempotently."""
     try:
-        Base.metadata.create_all(bind=engine)
+        if engine.dialect.name == "postgresql":
+            with engine.begin() as conn:
+                conn.execute(text("SELECT pg_advisory_xact_lock(28414001)"))
+                Base.metadata.create_all(bind=conn)
+        else:
+            Base.metadata.create_all(bind=engine)
+        _apply_additive_migrations(engine)
+    except IntegrityError as exc:
+        existing_tables = set(inspect(engine).get_table_names())
+        missing = set(Base.metadata.tables.keys()) - existing_tables
+        if missing:
+            logger.error(
+                "Database schema initialization failed (%s: %s)",
+                exc.__class__.__name__,
+                sanitize_log_text(str(exc)),
+            )
+            raise
         _apply_additive_migrations(engine)
     except Exception as exc:
         logger.error(
